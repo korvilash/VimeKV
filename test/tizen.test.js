@@ -219,3 +219,44 @@ test('Alternativa HTML5, subtítulos WebVTT y liberación de recursos al volver'
   assert.equal(film.hasAttribute('src'), false);
   assert.equal($('video'), null);
 });
+
+test('Entrada HTTPS en TV, contraseña y reconexión al dominio guardado', async t => {
+  const { w, $, press } = tv(t);
+  const url = 'https://salon.duckdns.org';
+  const requests = [];
+  w.XMLHttpRequest = class {
+    open(method, path) { this.path = path; }
+    setRequestHeader() {}
+    getResponseHeader() { return '0'; }
+    abort() {}
+    send(body) {
+      requests.push(this.path);
+      this.status = 200;
+      if (this.path === url + '/health') {
+        this.response = JSON.stringify({ name: 'SimpleStream', serverId: 's', apiVersion: 1, passwordRequired: true });
+      } else if (this.path === url + '/pair') {
+        this.status = 201;
+        assert.equal(JSON.parse(body).password, 'solo-prueba');
+        this.response = JSON.stringify({ token: 'test', serverId: 's' });
+      } else this.response = '[]';
+      this.onload();
+    }
+  };
+  press(37,13);
+  $('.entry').value = 'http://otro.local';
+  press(40,13);
+  assert.equal(requests.length, 0);
+  $('.entry').value = url;
+  press(13);
+  press(49,50,51,52,53,54,40,40,40,40,13);
+  assert.equal($('.entry').type, 'password');
+  $('.entry').value = 'solo-prueba';
+  press(40,13);
+  const saved = w.localStorage.getItem(storage);
+  assert.equal(JSON.parse(saved).base, url);
+  assert.equal(saved.includes('solo-prueba'), false);
+  assert.ok($('nav'));
+  w.eval(read('tv.js'));
+  assert.equal(requests.filter(path => path.endsWith('/health')).length, 2);
+  assert.equal(requests.filter(path => path.endsWith('/pair')).length, 1);
+});

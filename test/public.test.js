@@ -1,0 +1,218 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const fs = require('node:fs');
+const http = require('node:http');
+const https = require('node:https');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const { DatabaseSync } = require('node:sqlite');
+const { execFileSync } = require('node:child_process');
+const { PNG } = require('pngjs');
+const jsQR = require('jsqr');
+const { start } = require('../server/http');
+const { check } = require('../server/public');
+
+const host = 'prueba-simple.trycloudflare.com';
+const domain = 'prueba-simple.duckdns.org';
+
+async function fixture(t, verify = async () => true) {
+  const root = fs.mkdtempSync(join(tmpdir(), 'public-test-'));
+  let proc;
+  function launch(binary, args, opts) {
+    assert.equal(opts.shell, false);
+    proc = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+      binary, args, pid: 42, kill() { this.exitCode = 0; this.emit('exit', 0); }
+    });
+    return proc;
+  }
+  const service = await start({ root, port: 0, interfaces: () => ['127.0.0.1'], launch, verify });
+  t.after(() => { service.close(); fs.rmSync(root, { force: true, recursive: true }); });
+  const control = service.control;
+  const wait = async phase => {
+    for (let i = 0; i < 200; i++) {
+      const current = (await control('status')).public;
+      if (current.phase === phase) return current;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('No se alcanzó ' + phase);
+  };
+  async function publish(password = '') {
+    await control('publish', { password });
+    assert.equal(proc.binary, 'cloudflared');
+    proc.stderr.write('https://prueba-simple.trycloudflare.com.ejemplo.org\n');
+    assert.equal((await control('status')).public.phase, 'starting');
+    proc.stderr.write('INF | https://prueba-');
+    proc.stderr.write('simple.trycloudflare.com |\n');
+    return wait('online');
+  }
+  function call(path, body, token, headers = {}, stream = false) {
+    const url = proc.args.at(-1);
+    return new Promise((resolve, reject) => {
+      const req = http.request(url + path, { method: body ? 'POST' : 'GET', headers: {
+        Host: host, 'X-Forwarded-Proto': 'https', 'CF-Connecting-IP': '192.0.2.1',
+        'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...headers
+      } }, res => {
+        if (stream) { resolve(res); return; }
+        let text = '';
+        res.on('data', chunk => { text += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }));
+        res.on('error', reject);
+      });
+      req.on('error', reject);
+      req.end(body && JSON.stringify(body));
+    });
+  }
+  return { service, root, control, publish, wait, call, proc: () => proc };
+}
+
+test('QR, cliente web, contraseña, PIN único, credenciales separadas y corte inmediato', async t => {
+  const { root, service, control, publish, call, proc } = await fixture(t);
+  const lan = await control('enable', '127.0.0.1');
+  const db = new DatabaseSync(join(root, 'library.sqlite'));
+  db.exec("INSERT INTO videos VALUES ('v','Viaje','',60,1)");
+  db.close();
+  fs.mkdirSync(join(root, 'v'));
+  const fd = fs.openSync(join(root, 'v', 'video.mp4'), 'w');
+  fs.ftruncateSync(fd, 64 * 1024 * 1024);
+  fs.closeSync(fd);
+  const password = 'contraseña de prueba';
+  const state = await publish(password);
+  const { data, width, height } = PNG.sync.read(Buffer.from(state.qr.split(',')[1], 'base64'));
+  assert.equal(jsQR(new Uint8ClampedArray(data), width, height).data, 'https://' + host);
+  assert.equal(JSON.stringify(state).includes(password), false);
+  assert.match((await call('/')).text, /Conecta con el PC/);
+  assert.equal((await call('/health')).json().passwordRequired, true);
+  assert.equal((await call('/health', null, '', { Host: 'localhost' })).status, 403);
+  assert.equal((await call('/health', null, '', { 'X-Forwarded-Proto': 'http' })).status, 403);
+  assert.equal((await call('/library')).status, 401);
+  const body = { name: 'Invitado', code: state.pin.code };
+  assert.equal((await call('/pair', body)).status, 401);
+  const guest = (await call('/pair', { ...body, password })).json();
+  assert.ok(guest.token);
+  assert.equal((await call('/pair', { ...body, password })).status, 410);
+  assert.equal((await call('/library', null, guest.token)).json()[0].title, 'Viaje');
+  assert.equal((await fetch(lan.url + '/library', { headers: { Authorization: 'Bearer ' + guest.token } })).status, 401);
+  const { pin } = await control('issue');
+  const local = await (await fetch(lan.url + '/pair', { method: 'POST', headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ code: pin.code, name: 'TV' }) })).json();
+  assert.equal((await call('/library', null, local.token)).status, 401);
+  const localInfo = await (await fetch(lan.url + '/play/v', { method: 'POST', headers: { Authorization: 'Bearer ' + local.token } })).json();
+  assert.equal((await call('/media/' + localInfo.ticket + '/video.mp4', null, null, { Range: 'bytes=0-9' })).status, 401);
+  const info = (await call('/play/v', {}, guest.token)).json();
+  const stream = '/media/' + info.ticket + '/video.mp4';
+  assert.equal((await call(stream, null, null, { Range: 'bytes=0-63' })).status, 206);
+  const response = await call(stream, null, null, {}, true);
+  const aborted = new Promise(resolve => response.once('aborted', resolve));
+  response.on('error', () => {});
+  response.resume();
+  await control('unpublish');
+  await aborted;
+  assert.equal(proc().exitCode, 0);
+  assert.equal((await control('status')).sessions.length, 1);
+  assert.equal((await fetch(service.url + '/health')).status, 200);
+  assert.equal((await fetch(lan.url + '/device', { headers: { Authorization: 'Bearer ' + local.token } })).status, 200);
+  await assert.rejects(call('/health'));
+  await publish();
+  assert.equal((await call('/device', null, guest.token)).status, 401);
+});
+
+test('Límites de peticiones, revocación y cierre tras caída del proveedor', async t => {
+  const { control, publish, call, proc } = await fixture(t);
+  const { pin } = await publish();
+  const guest = (await call('/pair', { name: 'TV', code: pin.code })).json();
+  await control('publicRevoke', guest.id);
+  assert.equal((await call('/library', null, guest.token)).status, 401);
+  for (let i = 0; i < 9; i++) await call('/pair', {});
+  const blocked = await call('/pair', {});
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers['retry-after']) > 0);
+  assert.equal((await call('/health', null, null, { 'CF-Connecting-IP': '192.0.2.2' })).status, 200);
+  proc().emit('exit', 1);
+  assert.equal((await control('status')).public.phase, 'off');
+  await assert.rejects(call('/health'));
+});
+
+test('Cancelar mientras se verifica HTTPS, validar el dominio y gestionar binario ausente', async t => {
+  let complete;
+  const { control, proc } = await fixture(t, () => new Promise(resolve => { complete = resolve; }));
+  await assert.rejects(control('publish', { provider: 'duck', domain: domain + '/foo' }));
+  await assert.rejects(control('publish', { password: 'abc' }));
+  await control('publish', { provider: 'duck', domain });
+  assert.equal(proc().binary, 'caddy');
+  const config = proc().stdin.read().toString();
+  assert.match(config, /admin off/);
+  assert.match(config, /reverse_proxy 127\.0\.0\.1:\d+/);
+  assert.match(config, /letsencrypt/);
+  await control('unpublish');
+  complete(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await control('status')).public.phase, 'off');
+  await control('publish');
+  proc().emit('error', new Error('ENOENT'));
+  assert.match((await control('status')).public.warning, /cloudflared/);
+});
+
+test('El verificador HTTPS comprueba confianza, dominio e identidad del servidor', async t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'simple-tls-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  try { execFileSync('openssl', ['version']); } catch { return t.skip('OpenSSL no disponible'); }
+  execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-keyout','key','-out','cert',
+    '-subj','/CN=' + domain,'-addext','subjectAltName=DNS:' + domain], { cwd: dir, stdio: 'ignore' });
+  const ca = fs.readFileSync(join(dir, 'cert'));
+  const proxy = https.createServer({ cert: ca, key: fs.readFileSync(join(dir,'key')) }, (req,res) => res.end('{"serverId":"real"}'));
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => proxy.close());
+  const run = { direct: true, host: domain, pair: { serverId: 'real' } };
+  const port = proxy.address().port;
+  assert.equal(await check(run, { port }), false);
+  assert.equal(await check(run, { port, ca }), true);
+  assert.equal(await check({ ...run, host: 'otro.duckdns.org' }, { port, ca }), false);
+  assert.equal(await check({ ...run, pair: { serverId: 'otro' } }, { port, ca }), false);
+});
+
+test('El panel publica el QR, un navegador se vincula y el botón apaga el acceso', async t => {
+  const { JSDOM } = require('jsdom');
+  const { control, proc, wait, call } = await fixture(t);
+  const read = file => fs.readFileSync(join(__dirname, '..', file), 'utf8');
+  const desk = new JSDOM(read('desktop/index.html'), { runScripts: 'outside-only' }).window;
+  t.after(() => desk.close());
+  desk.stream = { network: control };
+  let refresh;
+  desk.setInterval = fn => { refresh = fn; };
+  desk.eval(read('desktop/network.js'));
+  const $ = id => desk.document.getElementById(id);
+  await new Promise(resolve => setImmediate(resolve));
+  $('secret').value = 'prueba123';
+  await $('publish').onclick();
+  assert.equal($('secret').value, '');
+  assert.equal($('unpublish').hidden, false);
+  proc().stderr.write('https://' + host + '\n');
+  const state = await wait('online');
+  refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($('qr').src, state.qr);
+  assert.equal($('link').textContent, state.url);
+  const browser = new JSDOM((await call('/')).text, { url: state.url, runScripts: 'outside-only' }).window;
+  t.after(() => browser.close());
+  browser.fetch = async (path, opts) => {
+    const response = await call(path, opts.body && JSON.parse(opts.body), opts.headers.Authorization?.slice(7));
+    return new Response(response.text, { status: response.status, headers: response.headers });
+  };
+  browser.eval((await call('/client.js')).text);
+  const find = selector => browser.document.querySelector(selector);
+  for (let i = 0; i < 100 && find('form').hidden; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(find('#extra').hidden, false);
+  find('#code').value = state.pin.code;
+  find('#password').value = 'prueba123';
+  await find('form').onsubmit({ preventDefault() {} });
+  assert.equal(find('#catalog').hidden, false);
+  assert.equal((await control('status')).public.devices.length, 1);
+  await $('unpublish').onclick();
+  assert.equal($('published').hidden, true);
+  assert.equal($('link').textContent, '');
+  assert.equal($('qr').hasAttribute('src'), false);
+  await assert.rejects(call('/health'));
+});

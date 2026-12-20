@@ -37,3 +37,13 @@ summary { cursor:pointer; font-weight:650 }
 .actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; overflow-wrap:anywhere }
 #pin { color:#70edca; font: bold 32px monospace; letter-spacing:5px }
 #notice { color:#ffcb98 }
+#sharing { border:1px solid #344456; border-radius:14px; padding:16px; margin-bottom:18px }
+#sharing [hidden] { display:none }
+#sharing select { font:inherit; border-radius:7px; color:inherit; background:#19222f; padding:7px; max-width:100% }
+#sharing h3,#sharing p:empty { margin:0 }
+#sharing p { margin:10px 0 }
+#sharing button { margin:10px 0; width:auto }
+#sharing #unpublish { background:#ffac98; width:100% }
+#link { display:block; font-size:17px; overflow-wrap:anywhere; letter-spacing:0 }
+#qr { display:block; width:186px; aspect-ratio:1; object-fit:contain; border-radius:4px; margin-bottom:12px }
+#guestPin { font:bold 24px monospace; color:#70edca }

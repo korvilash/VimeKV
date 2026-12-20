@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src cover:; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src cover: data:; form-action 'none'">
   <title>SimpleStream</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="renderer.js"></script>
@@ -29,6 +29,36 @@
     </form>
     <section>
       <div id="sessions" aria-live="polite"></div>
+      <section id="sharing">
+        <h3>Acceso por Internet</h3>
+        <div id="publishSetup">
+          <label>Proveedor HTTPS
+            <select id="provider">
+              <option value="quick">Cloudflare · Pruebas temporales</option>
+              <option value="duck">DuckDNS + Caddy · Dominio propio</option>
+            </select>
+          </label>
+          <input id="domain" hidden placeholder="nombre.duckdns.org" aria-label="Dominio DuckDNS">
+          <p id="conditions"></p>
+          <label>Contraseña adicional opcional<input id="secret" type="password" maxlength="128" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label>
+          <small>El código de un solo uso es obligatorio. Los invitados vinculados verán toda la biblioteca y compartirán tu progreso.</small>
+          <button id="publish">Hacer público</button>
+        </div>
+        <button id="unpublish" hidden>Desactivar acceso público</button>
+        <p id="publishNotice" role="status"></p>
+        <div id="published" hidden>
+          <img id="qr" alt="Código QR de la dirección pública">
+          <strong id="link"></strong>
+          <button id="copyLink">Copiar enlace HTTPS</button>
+          <p>Comunica el código por separado. Solo sirve una vez.</p>
+          <output id="guestPin"></output>
+          <div class="actions">
+            <button id="publicIssue">Nuevo código</button>
+            <button id="publicCancel">Cancelar código</button>
+          </div>
+          <div id="guests"></div>
+        </div>
+      </section>
       <details id="network">
         <summary>Conectar una TV <span id="badge"></span></summary>
         <p>Usa solo una red de confianza. La conexión local HTTP no está cifrada.</p>

@@ -16,7 +16,12 @@ function addresses() {
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 
-function pairing(db, now = Date.now) {
+function pairing(db, now = Date.now, password = '') {
+  // La clave opcional vive solo en memoria durante esta publicación.
+  const key = randomBytes(32);
+  const mac = text => require('node:crypto').createHmac('sha256', key).update(text).digest();
+  const expected = password ? mac(password) : null;
+  password = '';
   db.exec(`CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, created INTEGER NOT NULL
   );
@@ -48,7 +53,7 @@ function pairing(db, now = Date.now) {
       next();
     });
     mountMedia(app);
-    app.get('/health', (req, res) => res.json({ ok: true, serverId, apiVersion: 1, name: 'SimpleStream' }));
+    app.get('/health', (req, res) => res.json({ ok: true, serverId, apiVersion: 1, name: 'SimpleStream', passwordRequired: Boolean(expected) }));
     app.post('/pair', require('express').json({ limit: '1kb', inflate: false }), (req, res) => {
       const { code, name } = req.body || {};
       if (typeof code !== 'string' || !/^\d{6}$/.test(code) ||
@@ -56,12 +61,13 @@ function pairing(db, now = Date.now) {
         return res.status(400).json({ error: 'Indica seis cifras y un nombre de dispositivo.' });
       }
       if (!current()) return res.status(410).json({ error: 'Genera un código nuevo en el PC.' });
-      if (active.code !== code) {
+      const supplied = typeof req.body.password === 'string' ? req.body.password : '';
+      if (active.code !== code || (expected && !require('node:crypto').timingSafeEqual(expected, mac(supplied)))) {
         if (--active.attempts === 0) {
           active = null;
           return res.status(429).json({ error: 'Código bloqueado. Genera otro en el PC.' });
         }
-        return res.status(401).json({ error: 'Código incorrecto.' });
+        return res.status(401).json({ error: expected ? 'Código o contraseña incorrectos.' : 'Código incorrecto.' });
       }
       // Operación síncrona sin await entre comprobar y consumir el código.
       active = null;
@@ -84,7 +90,7 @@ function pairing(db, now = Date.now) {
     app.get('/device', (req, res) => res.json({ ...req.device, serverId }));
   }
   return {
-    install, current, issue, cancel() { active = null; },
+    serverId, install, current, issue, cancel() { active = null; },
     devices: () => db.prepare('SELECT id,name,created FROM devices ORDER BY created DESC').all(),
     revoke(id) {
       db.prepare('DELETE FROM devices WHERE id=?').run(id);

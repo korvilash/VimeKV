@@ -5,7 +5,61 @@
   let running = false;
   let previousDevices;
   let previousAddresses;
+  const byId = id => document.getElementById(id);
+  let publishing = false, previousGuests;
+  function provider() {
+    const direct = byId('provider').value === 'duck';
+    byId('domain').hidden = !direct;
+    byId('conditions').textContent = direct
+      ? 'Requiere Caddy, DuckDNS activo y redirección TCP de 80 a 8080 y 443 a 8443.'
+      : 'Usa cloudflared. La URL cambia en cada inicio. Cloudflare limita el vídeo en planes gratuitos.';
+  }
+  provider();
+  byId('provider').onchange = provider;
+  byId('publish').onclick = () => {
+    const password = byId('secret').value;
+    byId('secret').value = '';
+    return update('publish', { provider: byId('provider').value, domain: byId('domain').value.trim().toLowerCase(), password });
+  };
+  for (const action of ['unpublish', 'publicIssue', 'publicCancel']) byId(action).onclick = () => update(action);
+  byId('copyLink').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(byId('link').textContent);
+      byId('copyLink').textContent = 'Enlace copiado';
+    } catch { byId('publishNotice').textContent = 'Selecciona la dirección y cópiala manualmente.'; }
+  };
+  function internet(data) {
+    publishing = data.phase !== 'off';
+    byId('publishSetup').hidden = publishing;
+    byId('unpublish').hidden = !publishing;
+    byId('published').hidden = !data.url;
+    byId('publishNotice').textContent = data.warning || (data.phase === 'starting'
+      ? 'Comprobando HTTPS…' : data.url ? 'Acceso público activo' : '');
+    if (byId('link').textContent !== (data.url || '')) {
+      byId('link').textContent = data.url || '';
+      byId('copyLink').textContent = 'Copiar enlace HTTPS';
+      if (data.qr) byId('qr').src = data.qr;
+      else byId('qr').removeAttribute('src');
+    }
+    const seconds = data.pin && Math.ceil((data.pin.expiresAt - Date.now()) / 1000);
+    byId('guestPin').textContent = seconds > 0 ? data.pin.code + ' · ' + seconds + ' s' : 'Sin código activo';
+    byId('publicCancel').hidden = !(seconds > 0);
+    const guests = JSON.stringify(data.devices);
+    if (guests === previousGuests) return;
+    previousGuests = guests;
+    byId('guests').replaceChildren(...(data.devices || []).map(device => {
+      const row = document.createElement('div');
+      row.className = 'actions';
+      row.textContent = device.name + ' · ' + device.id.slice(0, 6);
+      const revoke = document.createElement('button');
+      revoke.textContent = 'Revocar';
+      revoke.onclick = () => update('publicRevoke', device.id);
+      row.append(revoke);
+      return row;
+    }));
+  }
   function paint(state) {
+    if (state.public) internet(state.public);
     const watching = document.querySelector('#sessions');
     const names = { loading: 'Cargando', playing: 'Viendo', paused: 'En pausa' };
     watching.replaceChildren(...state.sessions.map(s => {
@@ -15,7 +69,7 @@
       return row;
     }));
     const online = Boolean(state.url);
-    get('badge').textContent = online ? '● Red activa' : 'Solo PC';
+    get('badge').textContent = online ? '● Red activa' : 'LAN desactivada';
     get('online').hidden = !online;
     get('offline').hidden = online;
     get('address').textContent = state.url || '';
@@ -54,13 +108,14 @@
     try {
       paint(await window.stream.network(action, value));
     } catch (error) {
-      get('notice').textContent = error.message;
+      if (action === 'publish' || action.indexOf('public') === 0 || action === 'unpublish') byId('publishNotice').textContent = error.message;
+      else get('notice').textContent = error.message;
     } finally { running = false; }
   }
   get('enable').onclick = () => update('enable', selector.value);
   get('rescan').onclick = () => update();
   for (const action of ['issue', 'cancel', 'disable']) get(action).onclick = () => update(action);
   panel.ontoggle = () => { if (panel.open) update(); };
-  setInterval(() => { if (!get('online').hidden) update(); }, 1000);
+  setInterval(() => { if (publishing || !get('online').hidden) update(); }, 1000);
   update();
 })();

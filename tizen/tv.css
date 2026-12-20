@@ -51,3 +51,5 @@ video.screen { background:black; object-fit:contain }
 .caption.raised { bottom:345px }
 nav button { padding:18px 22px; font-size:26px }
 .copy button { margin-right:22px; padding:18px 22px; font-size:26px }
+.entry { display:block; width:100%; margin:0 0 42px; padding:22px; background:#142131; color:#fff; font:34px Arial; border:3px solid #6debd4; border-radius:12px }
+.entry:focus { outline:6px solid white }

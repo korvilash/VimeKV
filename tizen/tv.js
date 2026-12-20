@@ -3,6 +3,7 @@
   var stage = document.getElementById('stage'), status = document.getElementById('status');
   var message = document.getElementById('message'), hint = document.getElementById('hint');
   var screen, buttons, focusIndex, epoch = 0, pending = [], retry, refresh, failures = 0;
+  var needsPassword = false;
   var session, base = '', digits = '', category = 0, page = 0, selected = 0, total = 0, videos = [];
   var categories = ['all', 'short', 'long', 'continue'];
   var titles = ['Todos', 'Menos de 20 min', '20 min o más', 'Continuar viendo'];
@@ -78,13 +79,43 @@
     clearCache();
     videos = [];
     category = page = selected = lastGrid = failures = 0;
+    if (/^https:/.test(base)) { publicAddress(reason); return; }
     keypad(false, base.replace(/^https?:\/\//, '').replace(/:4789$/, ''), reason);
   }
   function normalize(value) {
+    if (/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.(trycloudflare\.com|duckdns\.org)\/?$/.test(value)) return value.replace(/\/$/, '');
     var m = /^(?:(https?):\/\/)?(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\/?$/.exec(value);
     if (!m || m[2].split('.').some(function (n) { return +n > 255 || String(+n) !== n; }) ||
         (m[3] && (+m[3] < 1 || +m[3] > 65535))) return '';
     return (m[1] || 'http') + '://' + m[2] + ':' + (m[3] || '4789');
+  }
+  // Entradas de texto con el teclado nativo de la TV. El PIN sigue usando el teclado numérico propio.
+  function textEntry(title, help, secret, initial, done, reason) {
+    begin('entry', 'OK   Editar o confirmar       Atrás   Volver');
+    var box = element('div', stage, '', 'center');
+    element('h1', box, title);
+    element('p', box, help);
+    var field = element('input', box, '', 'entry');
+    field.type = secret ? 'password' : 'text';
+    field.maxLength = 128;
+    field.autocomplete = 'off';
+    field.value = initial || '';
+    field.setAttribute('aria-label', title);
+    buttons.push(field);
+    button(box, 'Continuar', function () { done(field.value); });
+    message.textContent = reason || '';
+    focus(0);
+  }
+  function publicAddress(reason) {
+    textEntry('Servidor HTTPS', 'Introduce el dominio completo de DuckDNS o TryCloudflare que indica el PC.',
+      false, base.replace(/^https?:\/\//, ''), function (input) {
+        var url = normalize('https://' + input.trim().toLowerCase().replace(/^https:\/\//, ''));
+        if (!url || !/\.(duckdns\.org|trycloudflare\.com)$/.test(url)) {
+          message.textContent = 'Comprueba el dominio de DuckDNS o TryCloudflare.'; return;
+        }
+        base = url;
+        connect();
+      }, reason);
   }
   function keypad(pin, initial, reason) {
     begin(pin ? 'pin' : 'ip', 'Flechas   Mover       OK   Elegir       Atrás   Volver');
@@ -114,16 +145,20 @@
     button(pad, pin ? 'Vincular TV' : 'Continuar', function () {
       if (pin) {
         if (digits.length !== 6) { message.textContent = 'Faltan cifras del código.'; return; }
-        link(digits);
+        if (needsPassword) {
+          var code = digits;
+          textEntry('Contraseña', 'Introduce la contraseña adicional del PC.', true, '', function (text) { link(code, text); });
+        } else link(digits);
       } else {
         base = normalize(digits);
         if (!base) { message.textContent = 'Comprueba la dirección IP del PC.'; return; }
         connect();
       }
     });
+    if (!pin) button(copy, 'Conectar por HTTPS', function () { base = ''; publicAddress(); });
     show();
     message.textContent = reason || '';
-    focus(initial ? buttons.length - 1 : 0);
+    focus(initial ? buttons.length - (pin ? 1 : 2) : 0);
   }
   function offline(reason) {
     begin('offline');
@@ -144,14 +179,15 @@
       if (code !== 200 || !info || info.name !== 'SimpleStream' || !info.serverId || info.apiVersion !== 1) {
         offline('No se encuentra SimpleStream en ' + base + '. Comprueba la red y la IP.'); return;
       }
+      needsPassword = !!info.passwordRequired && /^https:/.test(base);
       if (!session) { keypad(true); return; }
       if (info.serverId !== session.serverId) { forget('El servidor ha cambiado. Vuelve a vincular la TV.'); return; }
       load(page, lastGrid);
     });
   }
-  function link(code) {
+  function link(code, password) {
     begin('linking', 'Vinculando con el PC…');
-    request('/pair', { name: 'Samsung TV', code: code }, false, function (http, data) {
+    request('/pair', { name: 'Samsung TV', code: code, password: password }, false, function (http, data) {
       if (!http || http >= 500) { offline(); return; }
       if (http !== 201 || !data || !data.token || !data.serverId) {
         keypad(true, '', data && data.error || 'Genera otro código en el PC.'); return;
@@ -295,6 +331,11 @@
     });
   }
   function back() {
+    if (screen === 'entry') {
+      if (buttons[0].type === 'password') keypad(true);
+      else { base = ''; keypad(false); }
+      return;
+    }
     if (screen === 'opening') { detail(videos[selected]); return; }
     if (screen === 'detail') grid(selected + first);
     else if (screen === 'settings') buttons[0].click();
@@ -327,6 +368,11 @@
       else if (dy > 0 && last >= first + 4) focus(Math.min(i + 4, last));
       else focus(i + dx + dy * 4);
     } else if (screen === 'ip' || screen === 'pin') {
+      if (screen === 'ip') {
+        if (i === last) { if (dy < 0 || dx > 0) focus(last - 1); return; }
+        if ((i === 0 && dx < 0) || (i === last - 1 && dy > 0)) { focus(last); return; }
+        last--;
+      }
       if (dx && i !== last && (i % 3 + dx >= 0 && i % 3 + dx <= 2)) focus(i + dx);
       if (dy) focus(Math.min(last, i + dy * 3));
     } else focus(i + dx);
@@ -339,6 +385,15 @@
   }
   document.addEventListener('keydown', function (event) {
     var key = event.keyCode;
+    if (screen === 'entry') {
+      if (key === 27 || key === 10009 || key === 65385) back();
+      else if (key === 38) focus(0);
+      else if (key === 40 || key === 65376 || (key === 13 && !focusIndex)) focus(1);
+      else if (key === 13 && !event.repeat) buttons[1].click();
+      else return;
+      event.preventDefault();
+      return;
+    }
     if (screen === 'player' && player) {
       event.preventDefault();
       if (!event.repeat || key === 37 || key === 39) player.key(key);

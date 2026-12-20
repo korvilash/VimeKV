@@ -31,22 +31,22 @@ function playback(db, now = Date.now) {
     s.timer = setTimeout(() => close(s.device.id), 45000);
     s.timer.unref();
   }
-  function media(app, root) {
+  function media(app, root, remote) {
     app.get('/media/:ticket/video.mp4', (req, res) => {
-      const s = Array.from(active.values()).find(item => item.ticket === req.params.ticket);
+      const s = Array.from(active.values()).find(item => item.remote === remote && item.ticket === req.params.ticket);
       if (!s) return res.sendStatus(401);
       s.streams.add(res);
       res.once('close', () => s.streams.delete(res));
       res.sendFile(s.video.id + '/video.mp4', { root, acceptRanges: true });
     });
   }
-  function install(app) {
+  function install(app, remote) {
     const json = express.json({ limit: '1kb', inflate: false });
     app.post('/play/:id', (req, res) => {
       const device = req.device, video = req.video;
       close(device.id);
       const ticket = randomBytes(32).toString('hex');
-      const s = { device, video, ticket, streams: new Set(), seq: 0, state: 'loading', position: position(video.id) };
+      const s = { device, video, ticket, remote, streams: new Set(), seq: 0, state: 'loading', position: position(video.id) };
       active.set(device.id, s);
       renew(s);
       res.json({ ticket, position: s.position, subtitles: JSON.parse(tracks.get(video.id)?.tracks || '[]') });

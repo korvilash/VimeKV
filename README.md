@@ -1,4 +1,4 @@
-# SimpleStream · Fase 4
+# SimpleStream · Fase 5
 
 Gestor de vídeos personales con servidor local. El programa de escritorio y el modo de terminal usan la misma biblioteca. Ejecuta uno cada vez. Al cerrar el programa se detiene el servidor.
 
@@ -24,7 +24,7 @@ Puedes añadir `--poster "foto.jpg"`. Pulsa Ctrl+C para terminar. Con `npm test`
 
 ## Arquitectura
 
-Las flechas discontinuas indican funciones planificadas. La aplicación de escritorio importa por IPC y no ofrece rutas HTTP de administración.
+La aplicación de escritorio importa por IPC y no ofrece rutas HTTP de administración.
 
 ```mermaid
 flowchart TD
@@ -40,8 +40,11 @@ flowchart TD
   Browser["Navegador local"] -->|GET y HEAD| HTTP
   TV["Samsung Tizen"] -->|Código y token| LAN["API LAN opcional"]
   LAN --> HTTP
-  TV -.->|HTTPS| Tunnel["Cloudflare Tunnel"]
-  Tunnel -.-> LAN
+  TV -->|HTTPS| Proxy["Caddy o Cloudflare"]
+  Web["Navegador móvil"] -->|HTTPS| Proxy
+  Proxy --> Guest["API pública temporal"]
+  Guest --> Catalog
+  Guest --> Disk
 ```
 
 | Carpeta | Responsabilidad |
@@ -49,13 +52,15 @@ flowchart TD
 | desktop | Ventana, puente IPC aislado, formulario, tarjetas, control de la red y dispositivos |
 | server/library.js | SQLite, importación, conversión y generación de portadas |
 | server/http.js | Lectura del catálogo y transmisión desde disco |
+| server/public.js | Publicación temporal, proveedores, comprobación HTTPS, códigos QR y límites |
+| web | Cliente móvil del enlace público |
 | server/playback.js | Autorizaciones temporales, progreso compartido y sesiones de reproducción |
 | server/pairing.js | Direcciones privadas, códigos efímeros y credenciales por dispositivo |
 | server/cli.js | Arranque sin interfaz gráfica |
 | test | Pruebas de integración con archivos reales |
 | tizen | Cliente web para Samsung TV, mando, emparejamiento, catálogo, ficha y reproductor |
 
-El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo puede leer la biblioteca. Usa archivos propios de confianza. No expongas el puerto ni abras túneles en esta fase.
+El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo puede leer la biblioteca. Usa archivos propios de confianza. No expongas este puerto a Internet. Para acceder desde fuera usa el botón del gestor y la [guía de HTTPS](HTTPS.md).
 
 | Ruta local de lectura | Respuesta |
 | --- | --- |
@@ -72,7 +77,7 @@ El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo p
 3. En la TV, introduce la IPv4 del PC, pulsa **Continuar**, escribe el código y pulsa **Vincular TV**. La primera conexión requiere la IP porque el código solo identifica una operación en ese servidor. Después la TV recupera el vínculo automáticamente.
 4. **Desvincular** revoca el token de esa TV e interrumpe sus conexiones. **Desactivar red** cierra el acceso LAN y cancela el código sin borrar las vinculaciones. El acceso desde el PC sigue disponible.
 
-La red empieza desactivada. Al reiniciar, ambos modos de arranque intentan recuperar la IP previamente habilitada. Si ya no está disponible, el servicio local sigue operativo. Desactiva la red antes de mover el ordenador a otra red. HTTP no cifra los vídeos, códigos ni tokens. Usa esta versión solo en una red privada de confianza. El acceso público y HTTPS quedan pendientes.
+La red empieza desactivada. Al reiniciar, ambos modos de arranque intentan recuperar la IP previamente habilitada. Si ya no está disponible, el servicio local sigue operativo. Desactiva la red antes de mover el ordenador a otra red. HTTP no cifra los vídeos, códigos ni tokens. Usa HTTP solo en una red privada de confianza. El acceso público HTTPS es independiente y se inicia manualmente.
 
 En terminal puedes arrancar con `npm run server -- --lan 192.168.1.25 --pair` sustituyendo la IP de ejemplo por la del PC. Para volver al modo local arranca con `npm run server -- --lan off`. El argumento `--pair` imprime el código en la consola, así que evita guardar esa salida en registros compartidos.
 
@@ -147,9 +152,15 @@ El gestor del PC muestra el dispositivo, título, estado y minuto de cada sesió
 | POST /progress/:id | Con Bearer. JSON con ticket, seq creciente, position y state (playing, paused, stopped o ended). Devuelve 204 o 409 si la sesión ha caducado |
 | GET /library?category=continue | Con Bearer. Vídeos pendientes, con la posición de cada uno |
 
-El enlace temporal permite leer el vídeo mientras la sesión esté activa. No lo compartas ni lo registres. Se invalida al salir, revocar el dispositivo, iniciar otra sesión en la misma TV, desactivar la red o pasar 45 segundos sin avisos. Esta versión sigue limitada a redes privadas de confianza.
+El enlace temporal permite leer el vídeo mientras la sesión esté activa. No lo compartas ni lo registres. Se invalida al salir, revocar el dispositivo, iniciar otra sesión en la misma TV, desactivar la red o pasar 45 segundos sin avisos. Los permisos de reproducción de la LAN y los de Internet son independientes.
 
 La firma y los paquetes de distribución para PC y TV corresponden a la fase 6.
+
+## Acceso público HTTPS
+
+Consulta la [guía paso a paso de Cloudflare, DuckDNS y Let's Encrypt](HTTPS.md). Pulsa **Hacer público** en el escritorio para iniciar una publicación con su propio PIN, una contraseña adicional opcional, un enlace HTTPS y un QR. Los invitados vinculados tienen acceso a todos los vídeos y comparten el progreso. La publicación no se reactiva automáticamente al reiniciar.
+
+Elige DuckDNS con Caddy para servir vídeos directamente. Los Quick Tunnels de Cloudflare son temporales y el plan gratuito tiene restricciones para vídeo. La Web y Tizen usan las mismas rutas de catálogo, reproducción y progreso. En la API pública, GET /health indica si se necesita password y POST /pair admite este campo junto con code y name. Las credenciales de la LAN no funcionan en Internet.
 
 ### Validación
 
@@ -157,5 +168,4 @@ Con Node 24, FFmpeg y ffprobe ejecuta `npm ci` y `npm test`. Para probar únicam
 
 ## Siguientes fases pendientes de aprobación
 
-5. Activar el túnel HTTPS bajo demanda, QR, autenticación, límites y desconexión pública.
 6. Validar en modelos Samsung, documentar compatibilidad, optimizar y publicar releases con el instalador de Windows y el WGT firmado.

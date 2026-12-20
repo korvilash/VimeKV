@@ -1,18 +1,19 @@
 const express = require('express');
 const { openLibrary } = require('./library');
 
-function routes(library, address, lan) {
+function routes(library, address, lan, pair = library.pairing) {
+  const remote = pair !== library.pairing;
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
-    if (req.hostname !== address && (lan || req.hostname !== 'localhost')) return res.sendStatus(403);
+    if (!remote && req.hostname !== address && (lan || req.hostname !== 'localhost')) return res.sendStatus(403);
     if (!lan && req.get('Origin') && req.get('Origin') !== 'http://' + req.get('Host')) return res.sendStatus(403);
     res.set('Cross-Origin-Resource-Policy', lan ? 'cross-origin' : 'same-origin');
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Cache-Control', 'no-store');
     next();
   });
-  if (lan) library.pairing.install(app, router => library.playback.media(router, library.root));
+  if (lan) pair.install(app, router => library.playback.media(router, library.root, remote));
   else app.get('/health', (req, res) => res.json({ ok: true }));
   app.get('/library', (req, res) => {
     const { limit, offset = '0', category = 'all' } = req.query;
@@ -37,13 +38,13 @@ function routes(library, address, lan) {
     if (!req.video) return res.status(404).json({ error: 'Vídeo desconocido' });
     next();
   });
-  if (lan) library.playback.install(app);
+  if (lan) library.playback.install(app, remote);
   app.get('/video/:id', (req, res) => res.json(lan ?
     { ...req.video, position: library.playback.position(req.video.id) } : req.video));
   app.get('/poster/:id', (req, res) => {
     const size = req.query.size ?? '300';
     if (!['300', '600'].includes(size)) return res.status(400).json({ error: 'Usa 300 o 600' });
-    res.set('Cache-Control', lan ? 'private, no-cache' : 'private, max-age=86400, immutable');
+    res.set('Cache-Control', remote ? 'private, no-store' : lan ? 'private, no-cache' : 'private, max-age=86400, immutable');
     res.sendFile(req.video.id + '/' + size + '.jpg', { root: library.root });
   });
   // Express transmite desde disco y gestiona HEAD, Range, If-Range y respuestas 416.
@@ -71,23 +72,27 @@ function stop(server) {
   server?.closeAllConnections();
 }
 
-async function start({ root, port = 4789, interfaces = require('./pairing').addresses } = {}) {
+async function start({ root, port = 4789, interfaces = require('./pairing').addresses, launch, verify } = {}) {
   const library = openLibrary(root);
   const pair = library.pairing;
+  const shared = require('./public').publication(library, { listen, routes, stop, launch, verify });
   const host = '127.0.0.1';
   let local, network, address, warning, changing = false;
   function state() {
     return {
-      addresses: interfaces(), warning, sessions: library.playback.sessions(), devices: pair.devices(), pin: pair.current(),
+      public: shared.state(), addresses: interfaces(), warning, sessions: library.playback.sessions(), devices: pair.devices(), pin: pair.current(),
       url: network ? 'http://' + address + ':' + network.address().port : null
     };
   }
   async function control(action, value) {
     if (action === 'status') return state();
+    if (action === 'unpublish') { shared.close(); return state(); }
     if (changing) throw new Error('Espera a que termine el cambio de red.');
     changing = true;
     try {
       switch (action) {
+        case 'publish': await shared.open(value); break;
+        case 'publicIssue': case 'publicCancel': case 'publicRevoke': shared.action(action, value); break;
         case 'enable':
           if (network || !interfaces().includes(value)) throw new Error('Elige una dirección de red disponible.');
           network = await listen(routes(library, value, true), port, value);
@@ -96,7 +101,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
           warning = null;
           break;
         case 'disable':
-          library.playback.clear();
+          for (const device of pair.devices()) library.playback.close(device.id);
           pair.cancel();
           stop(network);
           network = null;
@@ -121,6 +126,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
       catch { warning = 'No se pudo recuperar la red anterior. Selecciona la IP del PC.'; }
     }
     return { library, control, url: 'http://' + host + ':' + local.address().port, close() {
+      shared.close();
       pair.cancel();
       stop(network);
       stop(local);

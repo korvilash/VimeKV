@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>SimpleStream</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/client.js"></script>
+</head>
+<body>
+  <header><strong>▶ SimpleStream</strong><button id="exit" hidden>Salir</button></header>
+  <main>
+    <p id="message" role="status"></p>
+    <form hidden>
+      <h1>Conecta con el PC</h1>
+      <label>Código de acceso<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+      <label id="extra" hidden>Contraseña<input id="password" type="password" maxlength="128" autocomplete="current-password"></label>
+      <button>Ver biblioteca</button>
+    </form>
+    <section id="catalog" hidden>
+      <h1>Biblioteca</h1>
+      <div id="grid"></div>
+      <nav><button id="prev">Anterior</button><button id="next">Siguiente</button></nav>
+    </section>
+    <section id="film" hidden>
+      <button id="back">← Biblioteca</button>
+      <h1></h1>
+      <video controls playsinline preload="metadata"></video>
+      <p></p>
+    </section>
+  </main>
+</body>
+</html>
