@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src cover:; form-action 'none'">
+  <title>SimpleStream</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header><strong><i>▶</i> SimpleStream</strong><span id="host"></span></header>
+  <main>
+    <form>
+      <h2>Añadir vídeo</h2>
+      <fieldset>
+        <label id="drop"><b>＋</b><span id="filename">Arrastra un vídeo o pulsa para elegir</span>
+          <input id="video" type="file" accept="video/*,.mkv,.avi,.mov,.webm" required>
+        </label>
+        <label>Título<input id="title" required maxlength="200" placeholder="Nombre del vídeo"></label>
+        <label>Descripción<textarea id="description" rows="3" maxlength="5000"></textarea></label>
+        <label>Portada opcional<input id="poster" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <small>Si la dejas vacía, usaremos un fotograma.</small>
+        <label><input id="convert" type="checkbox"> Convertir a MP4 H.264/AAC</label>
+        <button>Importar a mi biblioteca</button>
+      </fieldset>
+      <p role="status"></p>
+    </form>
+    <section>
+      <h1>Mi biblioteca <span id="count"></span></h1>
+      <div id="grid"></div>
+      <p id="empty">Tu biblioteca está vacía. Añade tu primer vídeo para verlo aquí.</p>
+    </section>
+  </main>
+</body>
+</html>
