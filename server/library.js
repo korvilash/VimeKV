@@ -87,10 +87,14 @@ function openLibrary(root = defaultRoot()) {
     return find.get(id);
   }
 
-  const page = db.prepare('SELECT * FROM videos ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?');
-  const count = db.prepare('SELECT count(*) AS total FROM videos');
+  // Filtrar antes de paginar mantiene el total y los saltos de página coherentes.
+  const ranges = { all: [0, 1e15], short: [0, 1200], long: [1200, 1e15] };
+  const filter = ' FROM videos WHERE duration >= ? AND duration < ?';
+  const page = db.prepare('SELECT *' + filter + ' ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?');
+  const count = db.prepare('SELECT count(*) AS total' + filter);
   return { root, add, pairing: require('./pairing').pairing(db),
-    page: (limit, offset) => page.all(limit, offset), count: () => count.get().total,
+    page: (limit, offset, category) => page.all(...ranges[category], limit, offset),
+    count: category => count.get(...ranges[category]).total,
     get: id => find.get(id), list: () => list.all(), close: () => db.close() };
 }
 

@@ -1,4 +1,4 @@
-# SimpleStream · Fase 2
+# SimpleStream · Fase 3
 
 Gestor de vídeos personales con servidor local. El programa de escritorio y el modo de terminal usan la misma biblioteca. Ejecuta uno cada vez. Al cerrar el programa se detiene el servidor.
 
@@ -38,7 +38,7 @@ flowchart TD
   HTTP --> Catalog
   HTTP --> Disk
   Browser["Navegador local"] -->|GET y HEAD| HTTP
-  TV["Samsung Tizen · fase 3"] -.->|Código y token| LAN["API LAN opcional"]
+  TV["Samsung Tizen"] -->|Código y token| LAN["API LAN opcional"]
   LAN --> HTTP
   TV -.->|HTTPS| Tunnel["Cloudflare Tunnel"]
   Tunnel -.-> LAN
@@ -52,7 +52,7 @@ flowchart TD
 | server/pairing.js | Direcciones privadas, códigos efímeros y credenciales por dispositivo |
 | server/cli.js | Arranque sin interfaz gráfica |
 | test | Pruebas de integración con archivos reales |
-| tizen (prevista) | Aplicación web para TV, mando y reproductor |
+| tizen | Cliente web para Samsung TV, mando, emparejamiento, catálogo y ficha |
 
 El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo puede leer la biblioteca. Usa archivos propios de confianza. No expongas el puerto ni abras túneles en esta fase.
 
@@ -68,7 +68,7 @@ El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo p
 
 1. En **Conectar una TV**, elige la IPv4 privada del PC que pertenece a la misma red que la TV. Pulsa **Activar red local**. Si el cortafuegos lo solicita, permite el puerto TCP 4789 solo para tu red privada. No abras puertos del router.
 2. Pulsa **Generar código**. Las seis cifras, incluidos los ceros iniciales, se muestran durante dos minutos. Generar otro o cancelar invalida el anterior. Tras cinco fallos hay que generar uno nuevo.
-3. En esta fase puedes probar el cliente con el ejemplo de terminal inferior. La interfaz Tizen se construirá en la fase 3. El código autoriza el vínculo una vez localizada la IP del servidor. Por sí solo no identifica un servidor en Internet.
+3. En la TV, introduce la IPv4 del PC, pulsa **Continuar**, escribe el código y pulsa **Vincular TV**. La primera conexión requiere la IP porque el código solo identifica una operación en ese servidor. Después la TV recupera el vínculo automáticamente.
 4. **Desvincular** revoca el token de esa TV e interrumpe sus conexiones. **Desactivar red** cierra el acceso LAN y cancela el código sin borrar las vinculaciones. El acceso desde el PC sigue disponible.
 
 La red empieza desactivada. Al reiniciar, ambos modos de arranque intentan recuperar la IP previamente habilitada. Si ya no está disponible, el servicio local sigue operativo. Desactiva la red antes de mover el ordenador a otra red. HTTP no cifra los vídeos, códigos ni tokens. Usa esta versión solo en una red privada de confianza. El acceso público y HTTPS quedan pendientes.
@@ -102,9 +102,30 @@ Invoke-RestMethod -Uri "$base/device" -Headers $headers
 Invoke-RestMethod -Uri "$base/library?limit=12&offset=0" -Headers $headers
 ```
 
+## Cliente Samsung TV
+
+La carpeta `tizen/` es la raíz del proyecto web de TV. Contiene config.xml, la interfaz a 1920 × 1080 y JavaScript sin dependencias de ejecución. La versión mínima declarada es Tizen 5.5, pendiente de validación en hardware. Para una prueba de escritorio puedes abrir `tizen/index.html` en un navegador de escritorio a 1920 × 1080 y usar el teclado con el servidor LAN activado. Utiliza la IP que aparece en **Conectar una TV**, ya que la dirección de bucle local del gestor no expone el emparejamiento.
+
+| Control | Función |
+| --- | --- |
+| Flechas y OK | Desplazar el foco y elegir. El teclado incluye un acceso rápido a 192.168. y usa 4789 por defecto |
+| Izquierda y derecha en el borde de una fila | Cambiar de página si está disponible |
+| Arriba desde la primera fila | Seleccionar categoría o abrir Servidor |
+| OK sobre una portada | Abrir la ficha con título, descripción, duración y portada de 600 px |
+| Arriba y abajo en la ficha | Desplazar el texto de una descripción larga |
+| Atrás (10009) o Escape | Volver a la portada seleccionada. Desde la cuadrícula vuelve a la primera página, luego a los filtros y finalmente sale |
+| Servidor → Olvidar y cambiar | Eliminar el vínculo de la TV. Para invalidarlo en el PC usa Desvincular |
+
+El cliente muestra ocho tarjetas por página, conserva hasta 32 portadas en memoria y consulta los cambios cada 15 segundos. El parámetro opcional de /library llamado `category` admite `all`, `short` (menos de 1200 segundos) y `long` (a partir de 1200 segundos). Se aplica antes del límite y del desplazamiento. Si se interrumpe la conexión, los reintentos van de 2 a 30 segundos. No hay descubrimiento automático de servidores en esta versión.
+
+El cliente registra las teclas multimedia disponibles. La reproducción y las acciones de esas teclas corresponden a la fase 4. La firma y los paquetes de distribución para PC y TV corresponden a la fase 6.
+
+### Validación
+
+Con Node 24, FFmpeg y ffprobe ejecuta `npm ci` y `npm test`. Para probar únicamente la TV usa `node --test test/tizen.test.js`. Las pruebas usan el servidor HTTP real en puertos locales y simulan la pantalla, el mando y las API Tizen con jsdom. No validan el diseño gráfico, el decodificador ni la instalación en una TV.
+
 ## Siguientes fases pendientes de aprobación
 
-3. Construir la cuadrícula Tizen, navegación por mando, memoria de foco y actualización del catálogo.
 4. Integrar AVPlay con alternativa HTML5, pistas, subtítulos y progreso en SQLite. El reproductor enviará eventos periódicos para que el gestor muestre las sesiones activas y descarte las inactivas.
 5. Activar el túnel HTTPS bajo demanda, QR, autenticación, límites y desconexión pública.
 6. Validar en modelos Samsung, documentar compatibilidad, optimizar y publicar releases con el instalador de Windows y el WGT firmado.

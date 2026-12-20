@@ -15,15 +15,16 @@ function routes(library, address, lan) {
   if (lan) library.pairing.install(app);
   else app.get('/health', (req, res) => res.json({ ok: true }));
   app.get('/library', (req, res) => {
-    const { limit, offset = '0' } = req.query;
-    if (!lan && limit === undefined && req.query.offset === undefined) return res.json(library.list());
+    const { limit, offset = '0', category = 'all' } = req.query;
+    if (!['all', 'short', 'long'].includes(category)) return res.status(400).json({ error: 'Categoría inválida' });
+    if (!lan && category === 'all' && limit === undefined && req.query.offset === undefined) return res.json(library.list());
     const size = limit ?? '24';
     const valid = value => typeof value === 'string' && /^\d{1,9}$/.test(value);
     if (!valid(size) || +size < 1 || +size > 100 || !valid(offset)) {
       return res.status(400).json({ error: 'Usa limit de 1 a 100 y offset desde 0.' });
     }
-    res.set('X-Total-Count', String(library.count()));
-    res.json(library.page(+size, +offset));
+    res.set('X-Total-Count', String(library.count(category)));
+    res.json(library.page(+size, +offset, category));
   });
   app.param('id', (req, res, next, id) => {
     req.video = library.get(id);

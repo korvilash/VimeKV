@@ -1,0 +1,36 @@
+* { box-sizing:border-box }
+body { margin:0; width:1920px; height:1080px; padding:56px 96px; overflow:hidden; font:30px/1.35 Arial,sans-serif; color:#f6fafc; background:radial-gradient(ellipse at 86% 0%,#153d43,transparent 58%),#0a111c }
+header,footer,.row,nav,.split { display:flex; align-items:center; justify-content:space-between }
+header { height:66px; margin-bottom:38px; color:#afc7cf; font-size:26px }
+header b { color:white; font-size:40px; letter-spacing:-1px }
+header i { display:inline-block; background:#66efd0; color:#0a252b; padding:3px 13px; font-size:34px; border-radius:14px; font-style:normal; margin-right:12px }
+footer { position:absolute; bottom:54px; width:1728px; color:#abc1cf; font-size:25px }
+#message { color:#ffce90; max-width:980px; text-align:right }
+main { height:788px }
+h1 { margin:0 0 20px; font-size:68px; letter-spacing:-2px; line-height:1.1; overflow-wrap:break-word }
+h2 { font-size:42px; margin:0 }
+p { margin:18px 0 32px; color:#bfd1de; line-height:1.5 }
+small { font-size:25px; color:#6debd4; font-weight:bold; letter-spacing:2px }
+button { font: bold 28px Arial,sans-serif; padding:18px 32px; border-radius:16px; background:#1b2b3c; border:0; color:white; transition:transform .14s,opacity .14s; outline:0 }
+button:focus { background:#73f2d5; color:#07161a; box-shadow:0 0 0 4px #07161a,0 0 0 9px white; transform:scale(1.035) }
+button.active { color:#73f2d5; background:#183738 }
+button.active:focus { color:#07161a; background:#73f2d5 }
+nav button,.row button { margin-right:24px }
+.grid { display:flex; flex-wrap:wrap; margin:34px -15px 0 }
+.card { width:409px; padding:0; margin:0 15px 32px; text-align:left; overflow:hidden; background:#172535 }
+.art { position:relative; height:230px; background:linear-gradient(130deg,#205663,#142131); overflow:hidden; display:flex; justify-content:center; align-items:center; color:#8cc9c1; font-size:56px }
+.art img { position:absolute; width:100%; height:100%; top:0; left:0; object-fit:cover }
+.art span { position:absolute; bottom:12px; right:12px; background:rgba(4,9,16,.91); padding:4px 11px; font:bold 22px Arial; border-radius:8px; color:white }
+.card strong { display:block; font-size:28px; margin:18px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.split { height:100% }
+.copy { width:746px }
+.copy h1 { margin-top:20px; max-height:225px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
+.description { max-height:315px; overflow:hidden; white-space:pre-wrap; overflow-wrap:break-word }
+.large { width:912px; height:513px; border-radius:28px }
+.large img { object-fit:contain; background:#07111a }
+.pad { width:684px; display:flex; flex-wrap:wrap }
+.pad button { width:200px; height:92px; margin:12px; font-size:36px }
+.pad button:last-child { width:648px; font-size:30px }
+.value { padding:18px 0; font:bold 52px monospace; color:#73f2d5; border-bottom:3px solid #73f2d5; overflow-wrap:break-word }
+.center { width:1120px; margin:auto; padding-top:170px }
+.center button { margin:0 24px 20px 0 }

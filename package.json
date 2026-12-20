@@ -1,7 +1,7 @@
 {
   "name": "simplestream",
   "productName": "SimpleStream",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "main": "desktop/main.js",
   "engines": {
@@ -16,6 +16,7 @@
     "express": "5.3.0"
   },
   "devDependencies": {
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "jsdom": "31.3.0"
   }
 }
