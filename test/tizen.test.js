@@ -221,9 +221,9 @@ test('Alternativa HTML5, subtítulos WebVTT y liberación de recursos al volver'
   assert.equal($('video'), null);
 });
 
-test('Entrada HTTPS en TV, contraseña y reconexión al dominio guardado', async t => {
+for (const url of ['https://salon.duckdns.org', 'https://videos.ejemplo.com', 'http://videos.ejemplo.com:8096'])
+test('Entrada en TV, contraseña y reconexión a ' + url, async t => {
   const { w, $, press } = tv(t);
-  const url = 'https://salon.duckdns.org';
   const requests = [];
   w.XMLHttpRequest = class {
     open(method, path) { this.path = path; }

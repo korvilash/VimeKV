@@ -6,10 +6,13 @@ const path = require('node:path');
 const QRCode = require('qrcode');
 const { pairing } = require('./pairing');
 
-const duck = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.duckdns\.org$/;
+function hostname(value) {
+  return typeof value === 'string' && value.length <= 253 && /\.[a-z]{2,63}$/.test(value) &&
+    value.split('.').every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
+}
 const quick = /https:\/\/([a-z0-9][a-z0-9-]{0,62}\.trycloudflare\.com)(?=\s|\||$)/i;
 
-// Solo el proxy local puede llegar a este puerto. Nunca publicar el servidor del PC.
+// HTTP directo ignora las cabeceras de proxy. HTTPS solo escucha en loopback detrás del proveedor.
 function guard(run) {
   const limits = new Map();
   let end = 0, total = 0;
@@ -18,9 +21,9 @@ function guard(run) {
     res.set('Referrer-Policy', 'no-referrer');
     res.set('X-Frame-Options', 'DENY');
     res.set('X-Content-Type-Options', 'nosniff');
-    if (!run.host || req.hostname !== run.host || req.get('x-forwarded-proto') !== 'https') return res.sendStatus(403);
+    if (!run.host || req.hostname !== run.host || (!run.http && req.get('x-forwarded-proto') !== 'https')) return res.sendStatus(403);
     if (!run.url && req.path !== '/health') return res.sendStatus(503);
-    const ip = req.get(run.direct ? 'x-forwarded-for' : 'cf-connecting-ip');
+    const ip = run.http ? req.socket.remoteAddress : req.get(run.direct ? 'x-forwarded-for' : 'cf-connecting-ip');
     if (!isIP(ip || '')) return res.sendStatus(403);
     const now = Date.now();
     if (now >= end) { end = now + 60000; limits.clear(); total = 0; }
@@ -86,14 +89,14 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
     if (current !== run || run.checking) return;
     run.checking = true;
     try {
-      const ok = await verify(run);
+      const ok = run.http || await verify(run);
       if (current !== run) return;
       if (!ok) {
         run.checking = false;
         run.retry = setTimeout(() => ready(run), 2000);
         return;
       }
-      const url = 'https://' + run.host;
+      const url = run.http ? 'http://' + run.host + ':' + run.port : 'https://' + run.host;
       const qr = await QRCode.toDataURL(url, { width: 320, margin: 4 });
       if (current !== run) return;
       clearTimeout(run.timeout);
@@ -102,15 +105,23 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
       run.pair.issue();
     } catch { shutdown(run, 'No se pudo verificar HTTPS. Revisa el proveedor y la conexión.'); }
   }
-  async function open({ provider = 'quick', domain = '', password = '' } = {}) {
+  async function open({ provider = 'quick', domain = '', password = '', port, allowPlaintext = false } = {}) {
     if (current) throw new Error('El acceso público ya está en marcha.');
     const direct = provider === 'duck';
-    if (!['duck', 'quick'].includes(provider) || (direct && !duck.test(domain))) throw new Error('Comprueba el dominio de DuckDNS.');
+    const http = provider === 'http';
+    if (!['duck', 'quick', 'http'].includes(provider) ||
+        (direct && !hostname(domain)) || (http && !hostname(domain) && isIP(domain) !== 4)) {
+      throw new Error('Indica un dominio válido o, para HTTP, una IPv4, sin protocolo, puerto ni ruta.');
+    }
+    if (http && (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 4789)) {
+      throw new Error('Usa un puerto entre 1024 y 65535 distinto de 4789.');
+    }
+    if (http && allowPlaintext !== true) throw new Error('Confirma que entiendes que HTTP no cifra la conexión.');
     if (typeof password !== 'string' || (password && (password.length < 8 || password.length > 128))) {
       throw new Error('Usa de 8 a 128 caracteres o deja la contraseña vacía.');
     }
     const db = new DatabaseSync(':memory:');
-    const run = { direct, db, pair: pairing(db, Date.now, password), host: direct ? domain : null };
+    const run = { http, port, direct, db, pair: pairing(db, Date.now, password), host: direct || http ? domain : null };
     current = run;
     warning = null;
     try {
@@ -119,8 +130,12 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
       app.use(guard(run));
       app.use(require('express').static(path.join(__dirname, '../web'), { cacheControl: false, redirect: false }));
       app.use(routes(library, null, true, run.pair));
-      run.server = await listen(app, 0, '127.0.0.1');
+      run.server = await listen(app, http ? port : 0, http ? '0.0.0.0' : '127.0.0.1');
       if (current !== run) { stop(run.server); return; }
+      if (http) {
+        await ready(run);
+        return;
+      }
       const origin = '127.0.0.1:' + run.server.address().port;
       const binary = direct ? 'caddy' : 'cloudflared';
       run.child = launch(binary, direct ? ['run', '--config', '-', '--adapter', 'caddyfile'] :
@@ -160,6 +175,7 @@ ${domain} {
       }
     } catch (error) {
       shutdown(run, 'No se pudo iniciar el acceso público.');
+      if (error.code === 'EADDRINUSE') throw new Error('El puerto ya está ocupado. Elige otro puerto.');
       throw error;
     }
   }

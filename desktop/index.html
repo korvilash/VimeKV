@@ -32,13 +32,18 @@
       <section id="sharing">
         <h3>Acceso por Internet</h3>
         <div id="publishSetup">
-          <label>Proveedor HTTPS
+          <label>Tipo de acceso
             <select id="provider">
               <option value="quick">Cloudflare · Pruebas temporales</option>
-              <option value="duck">DuckDNS + Caddy · Dominio propio</option>
+              <option value="duck">HTTPS directo · Caddy y dominio propio</option>
+              <option value="http">HTTP directo · Sin cifrado</option>
             </select>
           </label>
-          <input id="domain" hidden placeholder="nombre.duckdns.org" aria-label="Dominio DuckDNS">
+          <input id="domain" hidden placeholder="nombre.duckdns.org" aria-label="Dominio o IPv4 pública">
+          <div id="plainOptions" hidden>
+            <label>Puerto HTTP<input type="number" id="port" min="1024" max="65535" value="8096"></label>
+            <label><input id="allowPlaintext" type="checkbox"> Entiendo que HTTP transmite códigos, contraseñas y vídeos sin cifrar.</label>
+          </div>
           <p id="conditions"></p>
           <label>Contraseña adicional opcional<input id="secret" type="password" maxlength="128" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label>
           <small>El código de un solo uso es obligatorio. Los invitados vinculados verán toda la biblioteca y compartirán tu progreso.</small>
@@ -49,7 +54,7 @@
         <div id="published" hidden>
           <img id="qr" alt="Código QR de la dirección pública">
           <strong id="link"></strong>
-          <button id="copyLink">Copiar enlace HTTPS</button>
+          <button id="copyLink">Copiar enlace</button>
           <p>Comunica el código por separado. Solo sirve una vez.</p>
           <output id="guestPin"></output>
           <div class="actions">
@@ -60,7 +65,7 @@
         </div>
       </section>
       <details id="network">
-        <summary>Conectar una TV <span id="badge"></span></summary>
+        <summary>Conectar una TV o navegador <span id="badge"></span></summary>
         <p>Usa solo una red de confianza. La conexión local HTTP no está cifrada.</p>
         <div id="offline">
           <label>Dirección del PC <select id="addresses"></select></label>
@@ -68,7 +73,7 @@
           <button id="rescan">Buscar direcciones de nuevo</button>
         </div>
         <div id="online" hidden>
-          <p>Servidor para la TV <strong id="address"></strong></p>
+          <p>Dirección web y TV <strong id="address"></strong></p>
           <output id="pin"></output>
           <span id="timer"></span>
           <div class="actions">

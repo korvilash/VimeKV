@@ -82,11 +82,15 @@
     clearCache();
     videos = [];
     category = page = selected = lastGrid = failures = 0;
-    if (/^https:/.test(base)) { publicAddress(reason); return; }
+    if (/^https:|^http:\/\/[^/]*[a-z]/.test(base)) { publicAddress(reason); return; }
     keypad(false, base.replace(/^https?:\/\//, '').replace(/:4789$/, ''), reason);
   }
   function normalize(value) {
-    if (/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.(trycloudflare\.com|duckdns\.org)\/?$/.test(value)) return value.replace(/\/$/, '');
+    var domain = /^(https?):\/\/([a-z0-9.-]+)(?::(\d{1,5}))?\/?$/.exec(value);
+    if (domain && domain[2].length <= 253 && /\.[a-z]{2,63}$/.test(domain[2]) &&
+        domain[2].split('.').every(function (part) { return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part); }) &&
+        (!domain[3] || (+domain[3] > 0 && +domain[3] <= 65535)) &&
+        (domain[1] === 'https' || domain[3])) return value.replace(/\/$/, '');
     var m = /^(?:(https?):\/\/)?(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\/?$/.exec(value);
     if (!m || m[2].split('.').some(function (n) { return +n > 255 || String(+n) !== n; }) ||
         (m[3] && (+m[3] < 1 || +m[3] > 65535))) return '';
@@ -110,11 +114,12 @@
     focus(0);
   }
   function publicAddress(reason) {
-    textEntry('Servidor HTTPS', 'Introduce el dominio completo de DuckDNS o TryCloudflare que indica el PC.',
-      false, base.replace(/^https?:\/\//, ''), function (input) {
-        var url = normalize('https://' + input.trim().toLowerCase().replace(/^https:\/\//, ''));
-        if (!url || !/\.(duckdns\.org|trycloudflare\.com)$/.test(url)) {
-          message.textContent = 'Comprueba el dominio de DuckDNS o TryCloudflare.'; return;
+    textEntry('Dirección web', 'Introduce la URL del PC. Para HTTP incluye el puerto. HTTP no cifra la conexión.',
+      false, base, function (input) {
+        var address = input.trim().toLowerCase();
+        var url = normalize(/^https?:\/\//.test(address) ? address : 'https://' + address);
+        if (!url || (/^http:/.test(address) && !/:\d+\/?$/.test(address))) {
+          message.textContent = 'Comprueba el dominio, el protocolo y el puerto.'; return;
         }
         base = url;
         connect();
@@ -126,8 +131,8 @@
     var split = element('div', stage, '', 'split'), copy = element('div', split, '', 'copy');
     element('small', copy, pin ? '02   /   VINCULACIÓN' : '01   /   RED LOCAL');
     element('h1', copy, pin ? 'Código de la TV' : 'Conecta tu PC');
-    element('p', copy, pin ? 'En SimpleStream, pulsa Generar código e introduce aquí las seis cifras.' :
-      'En el PC, abre Conectar una TV y activa la red local. Escribe la IP que aparece allí. El puerto 4789 se añade automáticamente.');
+    element('p', copy, pin ? 'Introduce las seis cifras que muestra el PC para esta conexión.' :
+      'En el PC, abre Conectar una TV o navegador y activa la red local. Escribe la IP que aparece allí. El puerto 4789 se añade automáticamente.');
     var output = element('div', copy, '', 'value'), pad = element('div', split, '', 'pad');
     function show() { output.textContent = digits || (pin ? '— — — — — —' : 'IP del PC'); }
     function add(key) {
@@ -158,7 +163,7 @@
         connect();
       }
     });
-    if (!pin) button(copy, 'Conectar por HTTPS', function () { base = ''; publicAddress(); });
+    if (!pin) button(copy, 'Dirección HTTP o HTTPS', function () { base = ''; publicAddress(); });
     show();
     message.textContent = reason || '';
     focus(initial ? buttons.length - (pin ? 1 : 2) : 0);
@@ -182,7 +187,7 @@
       if (code !== 200 || !info || info.name !== 'SimpleStream' || !info.serverId || info.apiVersion !== 1) {
         offline('No se encuentra SimpleStream en ' + base + '. Comprueba la red y la IP.'); return;
       }
-      needsPassword = !!info.passwordRequired && /^https:/.test(base);
+      needsPassword = !!info.passwordRequired;
       if (!session) { keypad(true); return; }
       if (info.serverId !== session.serverId) { forget('El servidor ha cambiado. Vuelve a vincular la TV.'); return; }
       load(page, lastGrid);

@@ -9,9 +9,14 @@
   let publishing = false, previousGuests;
   function provider() {
     const direct = byId('provider').value === 'duck';
-    byId('domain').hidden = !direct;
-    byId('conditions').textContent = direct
-      ? 'Requiere Caddy, DuckDNS activo y redirección TCP de 80 a 8080 y 443 a 8443.'
+    const http = byId('provider').value === 'http';
+    byId('domain').hidden = !direct && !http;
+    byId('domain').placeholder = http ? 'IP pública o dominio' : 'videos.ejemplo.com';
+    byId('plainOptions').hidden = !http;
+    byId('allowPlaintext').checked = false;
+    byId('conditions').textContent = http
+      ? 'Sin Cloudflare. Redirige el puerto elegido al mismo puerto TCP del PC. No uses una contraseña que utilices en otros sitios. Se recomienda HTTPS.'
+      : direct ? 'Requiere Caddy, dominio apuntando al PC y redirección TCP de 80 a 8080 y 443 a 8443.'
       : 'Usa cloudflared. La URL cambia en cada inicio. Cloudflare limita el vídeo en planes gratuitos.';
   }
   provider();
@@ -19,7 +24,9 @@
   byId('publish').onclick = () => {
     const password = byId('secret').value;
     byId('secret').value = '';
-    return update('publish', { provider: byId('provider').value, domain: byId('domain').value.trim().toLowerCase(), password });
+    const allowPlaintext = byId('allowPlaintext').checked;
+    byId('allowPlaintext').checked = false;
+    return update('publish', { allowPlaintext, port: Number(byId('port').value), provider: byId('provider').value, domain: byId('domain').value.trim().toLowerCase(), password });
   };
   for (const action of ['unpublish', 'publicIssue', 'publicCancel']) byId(action).onclick = () => update(action);
   byId('copyLink').onclick = async () => {
@@ -34,10 +41,10 @@
     byId('unpublish').hidden = !publishing;
     byId('published').hidden = !data.url;
     byId('publishNotice').textContent = data.warning || (data.phase === 'starting'
-      ? 'Comprobando HTTPS…' : data.url ? 'Acceso público activo' : '');
+      ? 'Comprobando HTTPS…' : data.url ? (data.url.startsWith('http:') ? 'HTTP sin cifrar · Comprueba el acceso desde datos móviles.' : 'HTTPS activo') : '');
     if (byId('link').textContent !== (data.url || '')) {
       byId('link').textContent = data.url || '';
-      byId('copyLink').textContent = 'Copiar enlace HTTPS';
+      byId('copyLink').textContent = 'Copiar enlace';
       if (data.qr) byId('qr').src = data.qr;
       else byId('qr').removeAttribute('src');
     }
@@ -59,7 +66,7 @@
     }));
   }
   function paint(state) {
-    if (state.public) internet(state.public);
+    if (state.public && (publishing || state.public.phase !== 'off' || state.public.warning || state.action === 'unpublish')) internet(state.public);
     const watching = document.querySelector('#sessions');
     const names = { loading: 'Cargando', playing: 'Viendo', paused: 'En pausa' };
     watching.replaceChildren(...state.sessions.map(s => {
@@ -106,7 +113,7 @@
     if (running && action === 'status') return;
     running = true;
     try {
-      paint(await window.stream.network(action, value));
+      paint({ ...await window.stream.network(action, value), action });
     } catch (error) {
       if (action === 'publish' || action.indexOf('public') === 0 || action === 'unpublish') byId('publishNotice').textContent = error.message;
       else get('notice').textContent = error.message;

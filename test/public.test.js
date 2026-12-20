@@ -216,3 +216,45 @@ test('El panel publica el QR, un navegador se vincula y el botón apaga el acces
   assert.equal($('qr').hasAttribute('src'), false);
   await assert.rejects(call('/health'));
 });
+
+test('Web LAN y HTTP directo con QR, puerto independiente y cierre selectivo', async t => {
+  const { control, proc } = await fixture(t);
+  const lan = await control('enable', '127.0.0.1');
+  for (const route of ['/', '/style.css', '/client.js']) {
+    assert.equal((await fetch(lan.url + route)).status, 200);
+  }
+  assert.equal((await fetch(lan.url + '/library')).status, 401);
+  const probe = http.createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const cfg = { provider: 'http', domain: '127.0.0.1', port, password: 'solo-prueba' };
+  await assert.rejects(control('publish', cfg), /Confirma/);
+  cfg.allowPlaintext = true;
+  await assert.rejects(control('publish', { ...cfg, port: 4789 }), /4789/);
+  await assert.rejects(control('publish', { ...cfg, domain: 'host.test/path' }));
+  const { public: state } = await control('publish', cfg);
+  assert.equal(proc(), undefined);
+  assert.equal(state.url, 'http://127.0.0.1:' + port);
+  const { data, width, height } = PNG.sync.read(Buffer.from(state.qr.split(',')[1], 'base64'));
+  assert.equal(jsQR(new Uint8ClampedArray(data), width, height).data, state.url);
+  assert.match(await (await fetch(state.url)).text(), /Conecta con el PC/);
+  const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': 'ignored' };
+  assert.equal((await fetch(state.url + '/library', { headers })).status, 401);
+  const pair = await fetch(state.url + '/pair', { method: 'POST', headers,
+    body: JSON.stringify({ code: state.pin.code, password: cfg.password, name: 'Web' }) });
+  assert.equal(pair.status, 201);
+  headers.Authorization = 'Bearer ' + (await pair.json()).token;
+  assert.equal((await fetch(state.url + '/library', { headers })).status, 200);
+  assert.equal((await fetch(lan.url + '/library', { headers })).status, 401);
+  await control('unpublish');
+  await assert.rejects(fetch(state.url));
+  assert.equal((await fetch(lan.url)).status, 200);
+});
+
+test('HTTPS directo con dominio propio en la configuración de Caddy', async t => {
+  const { control, proc, wait } = await fixture(t);
+  await control('publish', { provider: 'duck', domain: 'videos.example.org' });
+  assert.match(proc().stdin.read().toString(), /videos\.example\.org \{/);
+  assert.equal((await wait('online')).url, 'https://videos.example.org');
+});

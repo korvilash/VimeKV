@@ -13,6 +13,14 @@ function routes(library, address, lan, pair = library.pairing) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  if (lan && !remote) {
+    app.use((req, res, next) => {
+      res.set('X-Frame-Options', 'DENY');
+      res.set('Referrer-Policy', 'no-referrer');
+      next();
+    });
+    app.use(express.static(require('node:path').join(__dirname, '../web'), { cacheControl: false, redirect: false }));
+  }
   if (lan) pair.install(app, router => library.playback.media(router, library.root, remote));
   else app.get('/health', (req, res) => res.json({ ok: true }));
   app.get('/library', (req, res) => {

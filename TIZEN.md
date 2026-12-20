@@ -1,6 +1,6 @@
 # SimpleStream en una Samsung TV
 
-Descarga [SimpleStream.wgt](https://github.com/korvilash/VimeKV/releases/download/v1.0.0-tizen/SimpleStream.wgt). Este archivo usa el mismo método de instalación que Sonaris. El paquete público no incluye certificados. Apps2Samsung aplica las firmas de autor y distribuidor para tu dispositivo durante la instalación. Para usar Tizen Studio directamente, sigue el segundo método.
+Descarga [SimpleStream.wgt](https://github.com/korvilash/VimeKV/releases/download/v1.1.0-tizen/SimpleStream.wgt). Este archivo usa el mismo método de instalación que Sonaris. El paquete público no incluye certificados. Apps2Samsung aplica las firmas de autor y distribuidor para tu dispositivo durante la instalación. Para usar Tizen Studio directamente, sigue el segundo método.
 
 ## Instalar con Apps2Samsung
 
@@ -13,7 +13,7 @@ Descarga [SimpleStream.wgt](https://github.com/korvilash/VimeKV/releases/downloa
 apps2samsung-cli sign SimpleStream.wgt -o SimpleStream-signed.wgt --tv 192.168.1.50
 ```
 
-5. Instala y ejecuta [SimpleStream para Windows](https://github.com/korvilash/VimeKV/releases/tag/v1.0.0-pc). Activa la LAN en **Conectar una TV**, abre la aplicación de TV, indica la IP del PC y vincula con las seis cifras. El código de SimpleStream y el DUID de Samsung cumplen funciones distintas.
+5. Instala y ejecuta [SimpleStream para Windows](https://github.com/korvilash/VimeKV/releases/tag/v1.1.0-pc). Activa la LAN en **Conectar una TV o navegador**, abre la aplicación de TV, indica la IP del PC y vincula con las seis cifras. El código de SimpleStream y el DUID de Samsung cumplen funciones distintas.
 
 ## Compilar y firmar con Tizen Studio
 
