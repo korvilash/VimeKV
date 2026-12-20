@@ -23,6 +23,7 @@ function tv(t, saved) {
   w.URL.revokeObjectURL = () => {};
   if (saved) w.localStorage.setItem(storage, saved);
   t.after(() => w.close());
+  w.eval(read('player.js'));
   w.eval(read('tv.js'));
   const $ = selector => w.document.querySelector(selector);
   const press = (...codes) => codes.forEach(keyCode =>
@@ -141,4 +142,80 @@ test('Una caída temporal conserva el vínculo y el reintento restaura el catál
   client.timers[2000]();
   await client.until(() => client.$('.card'));
   assert.equal(client.w.localStorage.getItem(storage), saved);
+});
+
+test('AVPlay con servidor real, control remoto, audio, pausa, salida y reanudación', async t => {
+  const { url, pin, service } = await setup(t);
+  const credentials = await (await fetch(url + '/pair', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: pin.code, name: 'Salón' })
+  })).json();
+  const client = tv(t, JSON.stringify({ ...credentials, base: url }));
+  const { w, $, press, until } = client;
+  let time = 0, track, listener, closed = 0, playing, mediaUrl;
+  w.webapis = { avplay: {
+    open(uri) { mediaUrl = uri; time = 0; },
+    setDisplayRect() {}, setListener(l) { listener = l; }, prepareAsync(ready) { ready(); },
+    play() { playing = true; }, pause() { playing = false; }, stop() { playing = false; },
+    close() { closed++; }, getDuration() { return 1200000; }, getCurrentTime() { return time; },
+    seekTo(ms, done) { time = ms; done(); },
+    getTotalTrackInfo() { return [{ type: 'AUDIO', index: 1 }, { type: 'AUDIO', index: 4 }]; },
+    setSelectTrack(type, i) { track = [type, i]; }
+  } };
+  await until(() => $('.card'));
+  press(40, 13, 415);
+  await until(() => $('object'));
+  assert.ok(playing);
+  assert.ok(!mediaUrl.includes(credentials.token));
+  press(417,39,412);
+  assert.equal(time, 10000);
+  press(38);
+  assert.deepEqual(track, ['AUDIO', 4]);
+  press(19);
+  assert.equal(playing, false);
+  await until(() => service.library.playback.sessions()[0]?.state === 'paused');
+  press(10252, 413);
+  await until(() => !service.library.playback.sessions().length);
+  assert.equal(closed, 1);
+  assert.equal($('object'), null);
+  assert.match($('.copy button').textContent, /Continuar/);
+  press(13);
+  await until(() => $('object'));
+  assert.equal(time, 10000);
+  listener.onstreamcompleted();
+  await until(() => !service.library.playback.sessions().length);
+  assert.equal(service.library.playback.position('10'), 0);
+  assert.equal(closed, 2);
+  press(10009);
+  assert.ok($('.card'));
+});
+
+test('Alternativa HTML5, subtítulos WebVTT y liberación de recursos al volver', t => {
+  const { w, $ } = tv(t);
+  const events = [];
+  let reason;
+  w.webapis = { avplay: { open() { throw new Error('incompatible'); }, close() {} } };
+  const proto = w.HTMLMediaElement.prototype;
+  proto.load = function () {};
+  proto.play = function () { return Promise.resolve(); };
+  proto.pause = function () {};
+  const player = w.createPlayer($('#stage'), { duration: 90, title: 'Corto' },
+    { position: 12, ticket: 'ticket', subtitles: [{
+      name: 'ES', text: 'WEBVTT\n\n00:00:11.000 --> 00:00:13.000\n<b>Hola</b>\n\n'
+    }] }, 'http://127.0.0.1', data => events.push(data), value => { reason = value; }, false);
+  const film = $('video');
+  assert.ok(film);
+  film.onloadedmetadata();
+  assert.equal(film.currentTime, 12);
+  player.key(40);
+  assert.equal($('.caption').textContent, 'Hola');
+  player.key(40);
+  assert.equal($('.caption').textContent, '');
+  player.key(39);
+  assert.equal(film.currentTime, 22);
+  player.key(10009);
+  assert.equal(reason, 'stopped');
+  assert.equal(events.at(-1).position, 22);
+  assert.equal(film.hasAttribute('src'), false);
+  assert.equal($('video'), null);
 });

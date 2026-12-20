@@ -6,6 +6,14 @@
   let previousDevices;
   let previousAddresses;
   function paint(state) {
+    const watching = document.querySelector('#sessions');
+    const names = { loading: 'Cargando', playing: 'Viendo', paused: 'En pausa' };
+    watching.replaceChildren(...state.sessions.map(s => {
+      const row = document.createElement('p');
+      row.textContent = s.name + ' · ' + s.id.slice(0, 6) + ' · ' + names[s.state] + ' · ' + s.title +
+        ' · ' + Math.floor(s.position / 60) + ' min';
+      return row;
+    }));
     const online = Boolean(state.url);
     get('badge').textContent = online ? '● Red activa' : 'Solo PC';
     get('online').hidden = !online;
@@ -53,6 +61,6 @@
   get('rescan').onclick = () => update();
   for (const action of ['issue', 'cancel', 'disable']) get(action).onclick = () => update(action);
   panel.ontoggle = () => { if (panel.open) update(); };
-  setInterval(() => { if (panel.open && !get('online').hidden) update(); }, 1000);
+  setInterval(() => { if (!get('online').hidden) update(); }, 1000);
   update();
 })();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=1920, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src http: https:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src http: https:; media-src http: https:; object-src 'self'">
   <title>SimpleStream</title>
   <link rel="stylesheet" href="tv.css">
 </head>
@@ -11,6 +11,8 @@
   <header><b><i>▶</i> SimpleStream</b><span id="status"></span></header>
   <main id="stage"></main>
   <footer><span id="hint"></span><span id="message" role="status"></span></footer>
+  <script src="$WEBAPIS/webapis/webapis.js"></script>
+  <script src="player.js"></script>
   <script src="tv.js"></script>
 </body>
 </html>

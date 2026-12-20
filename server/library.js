@@ -25,12 +25,13 @@ async function mediaTool(binary, args) {
 async function probe(file) {
   const info = JSON.parse(await mediaTool('ffprobe', [
     '-protocol_whitelist', 'file', '-show_entries',
-    'format=format_name,duration:stream=codec_type,codec_name,pix_fmt:stream_disposition=attached_pic',
+    'format=format_name,duration:stream=codec_type,codec_name,pix_fmt:stream_disposition=attached_pic:stream_tags=language,title',
     '-of', 'json', file
   ]));
   const video = info.streams.find(s => s.codec_type === 'video' && !s.disposition.attached_pic);
   if (!video || !(Number(info.format.duration) > 0)) throw new Error('Se necesita un vídeo con duración válida.');
   return {
+    subtitles: info.streams.filter(s => s.codec_type === 'subtitle'),
     duration: Number(info.format.duration),
     direct: info.format.format_name.split(',').includes('mp4') && path.extname(file).toLowerCase() === '.mp4'
       && video.codec_name === 'h264' && video.pix_fmt === 'yuv420p'
@@ -46,11 +47,12 @@ function openLibrary(root = defaultRoot()) {
     id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
     duration REAL NOT NULL, created INTEGER NOT NULL
   )`);
+  const playback = require('./playback').playback(db);
   const find = db.prepare('SELECT * FROM videos WHERE id = ?');
   const list = db.prepare('SELECT * FROM videos ORDER BY created DESC, rowid DESC');
   const insert = db.prepare('INSERT INTO videos VALUES (?, ?, ?, ?, ?)');
 
-  async function add({ file, title, description = '', poster, convert = false }) {
+  async function add({ file, title, description = '', poster, subtitles = [], convert = false }) {
     file = path.resolve(file);
     title = (title || path.parse(file).name).trim();
     if (!title || title.length > 200 || description.length > 5000) throw new Error('Revisa el título y la descripción.');
@@ -78,8 +80,32 @@ function openLibrary(root = defaultRoot()) {
           '-vf', 'scale=' + width + ':-2', '-q:v', '3', output]);
         if (!(await fs.stat(output)).size) throw new Error('Elige otra portada.');
       }
+      // Convertir las pistas de texto antes de publicar, incluso al transcodificar el vídeo.
+      const tracks = [];
+      async function caption(source, map, name) {
+        const output = path.join(dir, 'sub-' + tracks.length + '.vtt');
+        await mediaTool('ffmpeg', ['-nostdin', '-protocol_whitelist', 'file', '-i', source,
+          '-map', map, '-c:s', 'webvtt', output]);
+        if ((await fs.stat(output)).size > 4000000) throw new Error('Subtítulos demasiado grandes.');
+        tracks.push({ name, text: await fs.readFile(output, 'utf8') });
+        await fs.unlink(output);
+      }
+      for (const [index, sub] of info.subtitles.entries()) {
+        if (['subrip', 'mov_text', 'ass', 'ssa', 'webvtt', 'text'].includes(sub.codec_name)) {
+          await caption(file, '0:s:' + index, sub.tags?.title || sub.tags?.language || 'Pista ' + (index + 1));
+        }
+      }
+      for (const sub of subtitles) await caption(path.resolve(sub), '0:s:0', path.parse(sub).name);
       // Publicar la fila al final evita mostrar importaciones incompletas.
-      insert.run(id, title, description, info.duration, Date.now());
+      db.exec('BEGIN');
+      try {
+        insert.run(id, title, description, info.duration, Date.now());
+        if (tracks.length) db.prepare('INSERT INTO captions VALUES (?,?)').run(id, JSON.stringify(tracks));
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     } catch (error) {
       await fs.rm(dir, { recursive: true, force: true });
       throw error;
@@ -92,10 +118,10 @@ function openLibrary(root = defaultRoot()) {
   const filter = ' FROM videos WHERE duration >= ? AND duration < ?';
   const page = db.prepare('SELECT *' + filter + ' ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?');
   const count = db.prepare('SELECT count(*) AS total' + filter);
-  return { root, add, pairing: require('./pairing').pairing(db),
+  return { root, add, playback, pairing: require('./pairing').pairing(db),
     page: (limit, offset, category) => page.all(...ranges[category], limit, offset),
     count: category => count.get(...ranges[category]).total,
-    get: id => find.get(id), list: () => list.all(), close: () => db.close() };
+    get: id => find.get(id), list: () => list.all(), close: () => { playback.clear(); db.close(); } };
 }
 
 module.exports = { openLibrary };

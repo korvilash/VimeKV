@@ -4,7 +4,9 @@
   var message = document.getElementById('message'), hint = document.getElementById('hint');
   var screen, buttons, focusIndex, epoch = 0, pending = [], retry, refresh, failures = 0;
   var session, base = '', digits = '', category = 0, page = 0, selected = 0, total = 0, videos = [];
-  var categories = ['all', 'short', 'long'], titles = ['Todos', 'Menos de 20 min', '20 min o más'];
+  var categories = ['all', 'short', 'long', 'continue'];
+  var titles = ['Todos', 'Menos de 20 min', '20 min o más', 'Continuar viendo'];
+  var first = categories.length + 1, player;
   var cache = [], storage = 'simplestream.v1', lastGrid = 0;
 
   function element(tag, parent, text, cls) {
@@ -26,7 +28,7 @@
     buttons[index].focus();
     if (screen === 'grid') {
       lastGrid = index;
-      if (index >= 4) selected = index - 4;
+      if (index >= first) selected = index - first;
     }
   }
   // Cada pantalla anula sus solicitudes y temporizadores antes de ceder el mando.
@@ -157,7 +159,7 @@
       session = { base: base, token: data.token, serverId: data.serverId };
       try { localStorage.setItem(storage, JSON.stringify(session)); }
       catch (e) { status.textContent = 'No se pudo guardar la vinculación'; }
-      load(0, 4);
+      load(0, first);
     });
   }
   function settings() {
@@ -179,7 +181,7 @@
     var art = element('div', parent, '▶', 'art' + (size === 600 ? ' large' : ''));
     var img = element('img', art);
     img.alt = '';
-    if (size === 300) element('span', art, duration(video.duration));
+    if (size === 300) element('span', art, video.position ? '▶ ' + duration(video.position) + ' / ' + duration(video.duration) : duration(video.duration));
     var key = video.id + '/' + size;
     for (var i = 0; i < cache.length; i++) {
       if (cache[i].key === key) { img.src = cache[i].src; return; }
@@ -203,7 +205,7 @@
       if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
       if (code !== 200 || !Array.isArray(data)) { offline(); return; }
       failures = 0;
-      if (target && !data.length) { load(0, 4); return; }
+      if (target && !data.length) { load(0, first); return; }
       if (silent && screen === 'detail') {
         schedule();
         return;
@@ -211,8 +213,8 @@
       if (silent && total === count && JSON.stringify(videos) === JSON.stringify(data)) { schedule(); return; }
       if (silent) {
         index = focusIndex;
-        var current = videos[index - 4];
-        if (current) data.forEach(function (v, i) { if (v.id === current.id) index = i + 4; });
+        var current = videos[index - first];
+        if (current) data.forEach(function (v, i) { if (v.id === current.id) index = i + first; });
       }
       videos = data;
       total = count;
@@ -228,7 +230,7 @@
     begin('grid', 'Flechas   Mover       OK   Detalles       ←  →   Cambiar página en los extremos');
     var row = element('div', stage, '', 'row'), nav = element('nav', row);
     titles.forEach(function (name, i) {
-      button(nav, name, function () { category = i; selected = lastGrid = page = 0; load(0, 4); }, category === i ? 'active' : '');
+      button(nav, name, function () { category = i; selected = lastGrid = page = 0; load(0, first); }, category === i ? 'active' : '');
     });
     button(nav, 'Servidor', settings);
     element('span', row, total + ' vídeos   ·   ' + (page + 1) + ' / ' + Math.max(1, Math.ceil(total / 8)));
@@ -239,28 +241,68 @@
       element('strong', card, video.title);
     });
     if (!videos.length) element('p', cards, category ? 'No hay vídeos en esta categoría.' : 'Añade tu primer vídeo desde el PC.');
-    focus(!videos.length && index >= 4 ? category : Math.min(index, buttons.length - 1));
+    focus(!videos.length && index >= first ? category : Math.min(index, buttons.length - 1));
     schedule();
   }
   function detail(video) {
-    begin('detail', '↑  ↓   Leer descripción       OK o Atrás   Volver a la biblioteca');
+    begin('detail', '↑  ↓   Leer descripción       OK   Reproducir       Atrás   Biblioteca');
     var split = element('div', stage, '', 'split'), copy = element('div', split, '', 'copy');
     element('small', copy, 'DURACIÓN   ' + duration(video.duration));
     element('h1', copy, video.title);
     element('p', copy, video.description || 'Sin descripción', 'description');
-    button(copy, 'Volver a la biblioteca', function () { grid(selected + 4); });
+    button(copy, video.position ? 'Continuar · ' + duration(video.position) : '▶  Reproducir', function () { play(video, false, 0); });
+    if (video.position) button(copy, 'Desde el inicio', function () { play(video, true, 0); });
     cover(split, video, 600);
     focus(0);
     schedule();
   }
+  function play(video, restart, attempts) {
+    begin('opening', 'Atrás   Cancelar');
+    element('h1', stage, 'Abriendo vídeo…', 'center');
+    var id = encodeURIComponent(video.id);
+    request('/play/' + id, {}, true, function (code, info) {
+      if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
+      if (!code || code >= 500) { offline(); return; }
+      if (code !== 200 || !info || !info.ticket) {
+        detail(video);
+        message.textContent = 'Vídeo no disponible. Actualiza SimpleStream en el PC.';
+        return;
+      }
+      begin('player');
+      // El último evento debe sobrevivir al cambio de pantalla y a la limpieza de XHR.
+      var token = session.token, endpoint = base + '/progress/' + id;
+      function send(data, done) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', endpoint, true);
+        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.timeout = 4000;
+        xhr.onload = xhr.onerror = xhr.ontimeout = function () { done(xhr.status); };
+        xhr.send(JSON.stringify(data));
+      }
+      player = window.createPlayer(stage, video, info, base, send, function (reason, position) {
+        player = null;
+        video.position = position;
+        if (reason === 'expired') { connect(); return; }
+        detail(video);
+        if (reason === 'error') {
+          if (!attempts) {
+            message.textContent = 'Error de reproducción. Reintentando en 3 s…';
+            retry = setTimeout(function () { play(video, false, 1); }, 3000);
+          } else message.textContent = 'Comprueba la conexión o convierte el vídeo a MP4 H.264/AAC en el PC.';
+        }
+      }, restart);
+    });
+  }
   function back() {
-    if (screen === 'detail') grid(selected + 4);
+    if (screen === 'opening') { detail(videos[selected]); return; }
+    if (screen === 'detail') grid(selected + first);
     else if (screen === 'settings') buttons[0].click();
     else if (screen === 'pin' || screen === 'connecting' || screen === 'loading' || screen === 'offline') {
       if (session) settings();
       else forget();
-    } else if (screen === 'grid' && page > 0) load(0, 4);
-    else if (screen === 'grid' && focusIndex >= 4) focus(category);
+    } else if (screen === 'grid' && page > 0) load(0, first);
+    else if (screen === 'grid' && focusIndex >= first) focus(category);
     else if (screen !== 'linking' && window.tizen) window.tizen.application.getCurrentApplication().exit();
   }
   function move(key) {
@@ -269,17 +311,20 @@
     var dy = key === 38 ? -1 : key === 40 ? 1 : 0;
     if (screen === 'detail') {
       stage.querySelector('.description').scrollTop += dy * 135;
+      if (dx) focus(i + dx);
     } else if (screen === 'grid') {
-      if (i < 4) {
-        if (dy > 0 && videos.length) focus(Math.min(i + 4, last));
-        else if (dx) focus(Math.max(0, Math.min(3, i + dx)));
-      } else if (dx > 0 && (i % 4 === 3 || i === last)) {
-        if ((page + 1) * 8 < total) load(page + 1, i < 8 ? 4 : 8);
-      } else if (dx < 0 && i % 4 === 0) {
-        if (page) load(page - 1, i < 8 ? 7 : 11);
-      } else if (dy > 0 && i >= 8) {
+      var cell = i - first;
+      if (cell < 0) {
+        if (dy > 0 && videos.length) focus(Math.min(first + Math.min(i, 3), last));
+        else if (dx) focus(Math.max(0, Math.min(first - 1, i + dx)));
+      } else if (dx > 0 && (cell % 4 === 3 || i === last)) {
+        if ((page + 1) * 8 < total) load(page + 1, first + (cell < 4 ? 0 : 4));
+      } else if (dx < 0 && cell % 4 === 0) {
+        if (page) load(page - 1, first + (cell < 4 ? 3 : 7));
+      } else if (dy > 0 && cell >= 4) {
         if ((page + 1) * 8 < total) load(page + 1, i - 4);
-      } else if (dy > 0 && last >= 8) focus(Math.min(i + 4, last));
+      } else if (dy < 0 && cell < 4) focus(cell);
+      else if (dy > 0 && last >= first + 4) focus(Math.min(i + 4, last));
       else focus(i + dx + dy * 4);
     } else if (screen === 'ip' || screen === 'pin') {
       if (dx && i !== last && (i % 3 + dx >= 0 && i % 3 + dx <= 2)) focus(i + dx);
@@ -294,6 +339,12 @@
   }
   document.addEventListener('keydown', function (event) {
     var key = event.keyCode;
+    if (screen === 'player' && player) {
+      event.preventDefault();
+      if (!event.repeat || key === 37 || key === 39) player.key(key);
+      return;
+    }
+    if (screen === 'detail' && (key === 415 || key === 10252)) { buttons[0].click(); return; }
     if (key === 9) { event.preventDefault(); return; }
     if (key >= 37 && key <= 40) move(key);
     else if (key === 10009 || key === 27 || key === 8) {
@@ -308,9 +359,12 @@
     event.preventDefault();
   });
   document.addEventListener('visibilitychange', function () {
+    if (document.hidden && player) player.stop();
+    if (document.hidden && screen === 'opening') back();
     if (!document.hidden && session && screen !== 'settings') connect();
     else if (document.hidden) clearTimeout(refresh);
   });
+  window.addEventListener('pagehide', function () { if (player) player.stop(); });
   window.addEventListener('unload', clearCache);
   try { session = JSON.parse(localStorage.getItem(storage)); } catch (e) {}
   if (session && session.token && session.serverId && normalize(session.base) === session.base) {

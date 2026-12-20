@@ -26,7 +26,7 @@ function pairing(db, now = Date.now) {
   if (!settings('serverId')) save('serverId', randomUUID());
   const serverId = settings('serverId');
   let active;
-  const sockets = new Map();
+  const transfers = new Map();
 
   function current() {
     if (active && now() >= active.expiresAt) active = null;
@@ -37,7 +37,7 @@ function pairing(db, now = Date.now) {
     return current();
   }
 
-  function install(app) {
+  function install(app, mountMedia) {
     // Tizen puede enviar Origin null. La API LAN no usa cookies ni credenciales implícitas.
     app.use((req, res, next) => {
       res.set('Access-Control-Allow-Origin', '*');
@@ -47,6 +47,7 @@ function pairing(db, now = Date.now) {
       if (req.method === 'OPTIONS') return res.sendStatus(204);
       next();
     });
+    mountMedia(app);
     app.get('/health', (req, res) => res.json({ ok: true, serverId, apiVersion: 1, name: 'SimpleStream' }));
     app.post('/pair', require('express').json({ limit: '1kb', inflate: false }), (req, res) => {
       const { code, name } = req.body || {};
@@ -73,13 +74,10 @@ function pairing(db, now = Date.now) {
       const token = /^Bearer ([a-f0-9]{64})$/.exec(req.get('Authorization') || '')?.[1];
       const device = token && db.prepare('SELECT id,name,created FROM devices WHERE digest=?').get(digest(token));
       if (!device) return res.status(401).json({ error: 'Vincula la TV desde SimpleStream.' });
-      // Conserva también los sockets de descargas en curso para poder interrumpirlas.
-      const socket = req.socket;
-      if (!sockets.has(socket)) {
-        sockets.set(socket, new Set());
-        socket.once('close', () => sockets.delete(socket));
-      }
-      sockets.get(socket).add(device.id);
+      // Solo interrumpir transferencias activas. Una conexión HTTP persistente
+      // se puede reutilizar después para otro dispositivo o una ruta pública.
+      transfers.set(res, device.id);
+      res.once('close', () => transfers.delete(res));
       req.device = device;
       next();
     });
@@ -90,7 +88,7 @@ function pairing(db, now = Date.now) {
     devices: () => db.prepare('SELECT id,name,created FROM devices ORDER BY created DESC').all(),
     revoke(id) {
       db.prepare('DELETE FROM devices WHERE id=?').run(id);
-      for (const [socket, ids] of sockets) if (ids.has(id)) socket.destroy();
+      for (const [response, owner] of transfers) if (owner === id) response.destroy();
     },
     saved: () => settings('lan'), remember: address => save('lan', address)
   };

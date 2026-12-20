@@ -21,12 +21,14 @@
         <label>Descripción<textarea id="description" rows="3" maxlength="5000"></textarea></label>
         <label>Portada opcional<input id="poster" type="file" accept="image/png,image/jpeg,image/webp"></label>
         <small>Si la dejas vacía, usaremos un fotograma.</small>
+        <label>Subtítulos opcionales<input id="subtitles" type="file" accept=".srt,.vtt,.ass,.ssa" multiple></label>
         <label><input id="convert" type="checkbox"> Convertir a MP4 H.264/AAC</label>
         <button>Importar a mi biblioteca</button>
       </fieldset>
       <p role="status"></p>
     </form>
     <section>
+      <div id="sessions" aria-live="polite"></div>
       <details id="network">
         <summary>Conectar una TV <span id="badge"></span></summary>
         <p>Usa solo una red de confianza. La conexión local HTTP no está cifrada.</p>

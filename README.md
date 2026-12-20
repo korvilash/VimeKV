@@ -1,4 +1,4 @@
-# SimpleStream · Fase 3
+# SimpleStream · Fase 4
 
 Gestor de vídeos personales con servidor local. El programa de escritorio y el modo de terminal usan la misma biblioteca. Ejecuta uno cada vez. Al cerrar el programa se detiene el servidor.
 
@@ -7,7 +7,7 @@ Gestor de vídeos personales con servidor local. El programa de escritorio y el 
 1. Instala Node.js 24 con npm y FFmpeg con ffprobe y el codificador libx264. Comprueba en una terminal que funcionan `node -v`, `ffmpeg -version` y `ffprobe -version`.
 2. Abre esa terminal en la carpeta que contiene package.json y ejecuta `npm ci`. La primera ejecución del gestor puede descargar Electron.
 3. Ejecuta `npm start`. Arrastra un vídeo a la ventana o pulsa en el recuadro. Revisa el título y la descripción. Puedes elegir una imagen JPEG, PNG o WebP.
-4. Si el vídeo ya es MP4 H.264 de 8 bits yuv420p con audio AAC o sin audio, deja la conversión desactivada. Para otros formatos activa la casilla. Se convierten el primer vídeo y todas las pistas de audio a H.264 y AAC estéreo. La conversión no incorpora subtítulos en esta fase.
+4. Si el vídeo ya es MP4 H.264 de 8 bits yuv420p con audio AAC o sin audio, deja la conversión desactivada. Para otros formatos activa la casilla. Se convierten el primer vídeo y todas las pistas de audio a H.264 y AAC estéreo. Puedes seleccionar varios subtítulos externos en el formulario. La importación conserva las pistas de texto compatibles por separado.
 5. Pulsa **Importar a mi biblioteca**. Copia el enlace de la tarjeta y ábrelo en el navegador del mismo ordenador. Adelanta la reproducción para probar el acceso por rangos.
 
 La copia y las portadas ocupan espacio adicional. Los originales permanecen intactos. Los datos se guardan en la carpeta .simplestream del usuario. Puedes elegir otra ubicación con la variable SIMPLESTREAM_DATA antes de arrancar. Para hacer una copia de seguridad cierra la aplicación y copia toda la carpeta, incluida library.sqlite y las carpetas con UUID.
@@ -49,10 +49,11 @@ flowchart TD
 | desktop | Ventana, puente IPC aislado, formulario, tarjetas, control de la red y dispositivos |
 | server/library.js | SQLite, importación, conversión y generación de portadas |
 | server/http.js | Lectura del catálogo y transmisión desde disco |
+| server/playback.js | Autorizaciones temporales, progreso compartido y sesiones de reproducción |
 | server/pairing.js | Direcciones privadas, códigos efímeros y credenciales por dispositivo |
 | server/cli.js | Arranque sin interfaz gráfica |
 | test | Pruebas de integración con archivos reales |
-| tizen | Cliente web para Samsung TV, mando, emparejamiento, catálogo y ficha |
+| tizen | Cliente web para Samsung TV, mando, emparejamiento, catálogo, ficha y reproductor |
 
 El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo puede leer la biblioteca. Usa archivos propios de confianza. No expongas el puerto ni abras túneles en esta fase.
 
@@ -87,7 +88,7 @@ La API LAN se vincula solo a la dirección elegida. No expone controles de admin
 | GET /library?limit=24&offset=0 | Array de vídeos, entre 1 y 100 por página. X-Total-Count indica el total. La consulta refleja las importaciones ya finalizadas |
 | GET /video/:id, /poster/:id y /stream/:id | Mismos datos que en el PC. Se admiten HEAD y Range para el MP4 |
 
-Salvo health, pair y las comprobaciones OPTIONS se exige la cabecera `Authorization: Bearer TOKEN`. El cliente debe conservar la dirección, serverId y token para reconectar, comparar serverId antes de enviar el token y borrar las credenciales rechazadas. El servidor solo guarda la huella SHA-256 del token aleatorio. Nunca lo pongas en la URL.
+Salvo health, pair, el MP4 temporal de sesión y las comprobaciones OPTIONS se exige la cabecera `Authorization: Bearer TOKEN`. El cliente debe conservar la dirección, serverId y token para reconectar, comparar serverId antes de enviar el token y borrar las credenciales rechazadas. El servidor solo guarda la huella SHA-256 del token aleatorio. Nunca lo pongas en la URL.
 
 Errores de vinculación: 400 para datos inválidos, 401 para código incorrecto, 410 si no hay código activo, 429 al agotar los intentos y 413 si el cuerpo supera 1 KiB. Un token rechazado devuelve 401. Una red desconectada requiere reintentar sin borrar la vinculación.
 
@@ -116,16 +117,45 @@ La carpeta `tizen/` es la raíz del proyecto web de TV. Contiene config.xml, la 
 | Atrás (10009) o Escape | Volver a la portada seleccionada. Desde la cuadrícula vuelve a la primera página, luego a los filtros y finalmente sale |
 | Servidor → Olvidar y cambiar | Eliminar el vínculo de la TV. Para invalidarlo en el PC usa Desvincular |
 
-El cliente muestra ocho tarjetas por página, conserva hasta 32 portadas en memoria y consulta los cambios cada 15 segundos. El parámetro opcional de /library llamado `category` admite `all`, `short` (menos de 1200 segundos) y `long` (a partir de 1200 segundos). Se aplica antes del límite y del desplazamiento. Si se interrumpe la conexión, los reintentos van de 2 a 30 segundos. No hay descubrimiento automático de servidores en esta versión.
+El cliente muestra ocho tarjetas por página, conserva hasta 32 portadas en memoria y consulta los cambios cada 15 segundos. El parámetro opcional de /library llamado `category` admite `all`, `short` (menos de 1200 segundos), `long` (a partir de 1200 segundos) y `continue` (progreso pendiente por orden de actualización). Se aplica antes del límite y del desplazamiento. Si se interrumpe la conexión, los reintentos van de 2 a 30 segundos. No hay descubrimiento automático de servidores en esta versión.
 
-El cliente registra las teclas multimedia disponibles. La reproducción y las acciones de esas teclas corresponden a la fase 4. La firma y los paquetes de distribución para PC y TV corresponden a la fase 6.
+## Reproducción en TV
+
+Abre una ficha y pulsa **Reproducir** o **Continuar**. Cuando haya progreso también puedes elegir **Desde el inicio**. El filtro **Continuar viendo** recoge los vídeos pendientes de la biblioteca. Todas las TV vinculadas comparten el progreso de cada vídeo. Si dos reproducen el mismo título se conserva el último cambio de posición recibido. Los avisos repetidos de una TV en pausa no reemplazan el avance de otra.
+
+| Mando durante la reproducción | Acción |
+| --- | --- |
+| OK o Play/Pause | Alternar reproducción y pausa |
+| Play o Pause | Reproducir o pausar |
+| Izquierda / derecha o retroceso / avance | Saltar 10 segundos |
+| Arriba | Siguiente pista de audio. Para AVPlay reanuda antes de cambiarla |
+| Abajo | Siguiente subtítulo. Después de la última pista se desactivan |
+| Atrás o Stop | Guardar el punto actual y volver a la ficha |
+
+Se intenta primero [AVPlay de Samsung](https://developer.samsung.com/smarttv/develop/guides/multimedia/media-playback/using-avplay.html). Si no está disponible o falla, se abre el MP4 con HTML5. En HTML5 la selección de audio depende de que el motor exponga audioTracks. Si ambos reproductores fallan hay un reintento automático. Si persiste el error comprueba la red y prueba la conversión a H.264/AAC.
+
+Al importar se extraen subtítulos de texto compatibles con FFmpeg (por ejemplo mov_text, SubRip, WebVTT y ASS) y se guardan en SQLite como WebVTT. También puedes añadir archivos UTF-8 SRT, VTT, ASS o SSA, hasta 4 MB por pista convertida. En terminal repite `--subtitles "archivo.srt"` por cada archivo. El reproductor muestra texto plano, sin estilos avanzados ni subtítulos de imagen. Los vídeos antiguos conservan las pistas que su reproductor nativo pueda leer. Para extraer subtítulos de un original convertido antes de la fase 4 hay que volver a importarlo.
+
+### Sesiones y API
+
+El gestor del PC muestra el dispositivo, título, estado y minuto de cada sesión. La TV informa al iniciar, al cambiar de estado, cada cinco segundos y al salir. Si pierde la conexión queda guardada la última posición recibida. Al terminar el vídeo se borra el punto de reanudación.
+
+| Ruta | Uso |
+| --- | --- |
+| POST /play/:id | Con Bearer. Abre una sesión por dispositivo. Devuelve ticket, position en segundos y subtitles |
+| GET o HEAD /media/:ticket/video.mp4 | Dirección temporal limitada a ese vídeo. Admite Range sin enviar la credencial permanente al reproductor |
+| POST /progress/:id | Con Bearer. JSON con ticket, seq creciente, position y state (playing, paused, stopped o ended). Devuelve 204 o 409 si la sesión ha caducado |
+| GET /library?category=continue | Con Bearer. Vídeos pendientes, con la posición de cada uno |
+
+El enlace temporal permite leer el vídeo mientras la sesión esté activa. No lo compartas ni lo registres. Se invalida al salir, revocar el dispositivo, iniciar otra sesión en la misma TV, desactivar la red o pasar 45 segundos sin avisos. Esta versión sigue limitada a redes privadas de confianza.
+
+La firma y los paquetes de distribución para PC y TV corresponden a la fase 6.
 
 ### Validación
 
-Con Node 24, FFmpeg y ffprobe ejecuta `npm ci` y `npm test`. Para probar únicamente la TV usa `node --test test/tizen.test.js`. Las pruebas usan el servidor HTTP real en puertos locales y simulan la pantalla, el mando y las API Tizen con jsdom. No validan el diseño gráfico, el decodificador ni la instalación en una TV.
+Con Node 24, FFmpeg y ffprobe ejecuta `npm ci` y `npm test`. Para probar únicamente la TV usa `node --test test/tizen.test.js`. Las pruebas usan el servidor HTTP real en puertos locales y FFmpeg para decodificar vídeo con dos pistas de audio. Simulan la pantalla, el mando, AVPlay y HTML5 con jsdom. No validan el diseño gráfico, el decodificador ni la instalación en una TV.
 
 ## Siguientes fases pendientes de aprobación
 
-4. Integrar AVPlay con alternativa HTML5, pistas, subtítulos y progreso en SQLite. El reproductor enviará eventos periódicos para que el gestor muestre las sesiones activas y descarte las inactivas.
 5. Activar el túnel HTTPS bajo demanda, QR, autenticación, límites y desconexión pública.
 6. Validar en modelos Samsung, documentar compatibilidad, optimizar y publicar releases con el instalador de Windows y el WGT firmado.

@@ -3,7 +3,7 @@ const { start } = require('./http');
 
 async function main() {
   const { values } = parseArgs({ options: {
-    file: { type: 'string' }, poster: { type: 'string' }, title: { type: 'string' },
+    subtitles: { type: 'string', multiple: true }, file: { type: 'string' }, poster: { type: 'string' }, title: { type: 'string' },
     description: { type: 'string' }, convert: { type: 'boolean' },
     lan: { type: 'string' }, pair: { type: 'boolean' }
   } });

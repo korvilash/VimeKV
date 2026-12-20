@@ -12,26 +12,34 @@ function routes(library, address, lan) {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  if (lan) library.pairing.install(app);
+  if (lan) library.pairing.install(app, router => library.playback.media(router, library.root));
   else app.get('/health', (req, res) => res.json({ ok: true }));
   app.get('/library', (req, res) => {
     const { limit, offset = '0', category = 'all' } = req.query;
-    if (!['all', 'short', 'long'].includes(category)) return res.status(400).json({ error: 'Categoría inválida' });
+    if (!['all', 'short', 'long', 'continue'].includes(category)) return res.status(400).json({ error: 'Categoría inválida' });
     if (!lan && category === 'all' && limit === undefined && req.query.offset === undefined) return res.json(library.list());
     const size = limit ?? '24';
     const valid = value => typeof value === 'string' && /^\d{1,9}$/.test(value);
     if (!valid(size) || +size < 1 || +size > 100 || !valid(offset)) {
       return res.status(400).json({ error: 'Usa limit de 1 a 100 y offset desde 0.' });
     }
+    if (category === 'continue') {
+      res.set('X-Total-Count', String(library.playback.count()));
+      return res.json(library.playback.list(+size, +offset));
+    }
     res.set('X-Total-Count', String(library.count(category)));
-    res.json(library.page(+size, +offset, category));
+    const items = library.page(+size, +offset, category);
+    if (lan) for (const item of items) item.position = library.playback.position(item.id);
+    res.json(items);
   });
   app.param('id', (req, res, next, id) => {
     req.video = library.get(id);
     if (!req.video) return res.status(404).json({ error: 'Vídeo desconocido' });
     next();
   });
-  app.get('/video/:id', (req, res) => res.json(req.video));
+  if (lan) library.playback.install(app);
+  app.get('/video/:id', (req, res) => res.json(lan ?
+    { ...req.video, position: library.playback.position(req.video.id) } : req.video));
   app.get('/poster/:id', (req, res) => {
     const size = req.query.size ?? '300';
     if (!['300', '600'].includes(size)) return res.status(400).json({ error: 'Usa 300 o 600' });
@@ -70,7 +78,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
   let local, network, address, warning, changing = false;
   function state() {
     return {
-      addresses: interfaces(), warning, devices: pair.devices(), pin: pair.current(),
+      addresses: interfaces(), warning, sessions: library.playback.sessions(), devices: pair.devices(), pin: pair.current(),
       url: network ? 'http://' + address + ':' + network.address().port : null
     };
   }
@@ -88,6 +96,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
           warning = null;
           break;
         case 'disable':
+          library.playback.clear();
           pair.cancel();
           stop(network);
           network = null;
@@ -99,7 +108,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
           pair.issue();
           break;
         case 'cancel': pair.cancel(); break;
-        case 'revoke': pair.revoke(value); break;
+        case 'revoke': library.playback.close(value); pair.revoke(value); break;
         default: throw new Error('Acción desconocida.');
       }
       return state();

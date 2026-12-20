@@ -53,6 +53,7 @@ form.onsubmit = async event => {
   statusLine.textContent = 'Importando… La conversión puede tardar varios minutos.';
   try {
     const error = await window.stream.add(input.files[0], $('#poster').files[0], {
+      subtitles: Array.from($('#subtitles').files),
       title: $('#title').value, description: $('#description').value, convert: $('#convert').checked
     });
     if (error) throw new Error(error);
