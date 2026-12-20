@@ -8,6 +8,7 @@
   var categories = ['all', 'short', 'long', 'continue'];
   var titles = ['Todos', 'Menos de 20 min', '20 min o más', 'Continuar viendo'];
   var first = categories.length + 1, player;
+  var coverQueue = [], downloading = 0;
   var cache = [], storage = 'simplestream.v1', lastGrid = 0;
 
   function element(tag, parent, text, cls) {
@@ -35,6 +36,8 @@
   // Cada pantalla anula sus solicitudes y temporizadores antes de ceder el mando.
   function begin(name, help) {
     epoch++;
+    coverQueue = [];
+    downloading = 0;
     clearTimeout(retry);
     clearTimeout(refresh);
     var old = pending;
@@ -213,6 +216,12 @@
     return (n >= 3600 ? Math.floor(n / 3600) + ':' : '') + pad(Math.floor(n / 60) % 60) + ':' + pad(n % 60);
   }
   // Solo se piden portadas visibles. El token nunca forma parte de una URL.
+  function pump() {
+    while (downloading < 3 && coverQueue.length) {
+      downloading++;
+      coverQueue.shift()();
+    }
+  }
   function cover(parent, video, size) {
     var art = element('div', parent, '▶', 'art' + (size === 600 ? ' large' : ''));
     var img = element('img', art);
@@ -220,16 +229,27 @@
     if (size === 300) element('span', art, video.position ? '▶ ' + duration(video.position) + ' / ' + duration(video.duration) : duration(video.duration));
     var key = video.id + '/' + size;
     for (var i = 0; i < cache.length; i++) {
-      if (cache[i].key === key) { img.src = cache[i].src; return; }
+      if (cache[i].key === key) {
+        var entry = cache.splice(i, 1)[0];
+        cache.push(entry);
+        img.src = entry.src;
+        return;
+      }
     }
-    request('/poster/' + encodeURIComponent(video.id) + '?size=' + size, null, true, function (code, blob) {
-      if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
-      if (code !== 200 || !blob || !blob.size) return;
-      var src = URL.createObjectURL(blob);
-      cache.push({ key: key, src: src });
-      if (cache.length > 32) URL.revokeObjectURL(cache.shift().src);
-      img.src = src;
-    }, true);
+    coverQueue.push(function () {
+      request('/poster/' + encodeURIComponent(video.id) + '?size=' + size, null, true, function (code, blob) {
+        downloading--;
+        if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
+        if (code === 200 && blob && blob.size) {
+          var src = URL.createObjectURL(blob);
+          cache.push({ key: key, src: src });
+          if (cache.length > 32) URL.revokeObjectURL(cache.shift().src);
+          img.src = src;
+        }
+        pump();
+      }, true);
+    });
+    pump();
   }
   function load(target, index, silent) {
     if (!silent) {

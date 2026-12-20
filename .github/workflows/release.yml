@@ -1,0 +1,95 @@
+name: SimpleStream releases
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['release/version']
+permissions:
+  contents: read
+concurrency:
+  group: simplestream-distribution
+  cancel-in-progress: false
+jobs:
+  tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: test "$(cat release/version)" = "$(node -p "require('./package.json').version")"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package:wgt
+      - run: TEST_WGT=dist/SimpleStream.wgt node --test test/tizen.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv
+          path: dist/SimpleStream.wgt
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:win
+      - run: ./scripts/smoke-win.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc
+          path: dist/SimpleStream-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: [tv, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar y comprobar los dos paquetes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cat release/version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for target in tizen pc; do
+            tag="v$version-$target"
+            if [[ "$target" == tizen ]]; then
+              asset=SimpleStream.wgt
+              title="SimpleStream $version · Samsung TV"
+              latest=false
+            else
+              asset=SimpleStream-Setup.exe
+              title="SimpleStream $version · Windows x64"
+              latest=true
+            fi
+            (cd dist && sha256sum "$asset" > "$asset.sha256")
+            if ! gh release view "$tag" > /dev/null 2>&1; then
+              gh release create "$tag" "dist/$asset" "dist/$asset.sha256" --target "$GITHUB_SHA" --title "$title" --notes-file "release/$target.md" --latest="$latest"
+            fi
+            gh release view "$tag" --json url,assets --jq '{url, files: [.assets[] | {name,size,digest}]}'
+            gh release download "$tag" -p "$asset" -D verify
+            cmp "dist/$asset" "verify/$asset"
+            echo "Verificado: $asset"
+          done

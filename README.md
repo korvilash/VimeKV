@@ -1,8 +1,12 @@
-# SimpleStream · Fase 5
+# SimpleStream 1.0.0
+
+[Instalador Windows x64](https://github.com/korvilash/VimeKV/releases/download/v1.0.0-pc/SimpleStream-Setup.exe) · [Paquete Samsung TV](https://github.com/korvilash/VimeKV/releases/download/v1.0.0-tizen/SimpleStream.wgt) · [Firma e instalación en TV](TIZEN.md) · [Acceso HTTPS](HTTPS.md)
+
+El instalador de Windows incluye FFmpeg y ffprobe. No tiene firma Authenticode. El WGT se distribuye para firmar en el momento de la instalación con Apps2Samsung. La instalación con Tizen Studio requiere el certificado de tu televisor.
 
 Gestor de vídeos personales con servidor local. El programa de escritorio y el modo de terminal usan la misma biblioteca. Ejecuta uno cada vez. Al cerrar el programa se detiene el servidor.
 
-## Probar el gestor
+## Ejecutar el gestor desde el código fuente
 
 1. Instala Node.js 24 con npm y FFmpeg con ffprobe y el codificador libx264. Comprueba en una terminal que funcionan `node -v`, `ffmpeg -version` y `ffprobe -version`.
 2. Abre esa terminal en la carpeta que contiene package.json y ejecuta `npm ci`. La primera ejecución del gestor puede descargar Electron.
@@ -154,7 +158,7 @@ El gestor del PC muestra el dispositivo, título, estado y minuto de cada sesió
 
 El enlace temporal permite leer el vídeo mientras la sesión esté activa. No lo compartas ni lo registres. Se invalida al salir, revocar el dispositivo, iniciar otra sesión en la misma TV, desactivar la red o pasar 45 segundos sin avisos. Los permisos de reproducción de la LAN y los de Internet son independientes.
 
-La firma y los paquetes de distribución para PC y TV corresponden a la fase 6.
+Consulta [TIZEN.md](TIZEN.md) para firmar, instalar, depurar y comprobar la compatibilidad con tu modelo.
 
 ## Acceso público HTTPS
 
@@ -166,6 +170,10 @@ Elige DuckDNS con Caddy para servir vídeos directamente. Los Quick Tunnels de C
 
 Con Node 24, FFmpeg y ffprobe ejecuta `npm ci` y `npm test`. Para probar únicamente la TV usa `node --test test/tizen.test.js`. Las pruebas usan el servidor HTTP real en puertos locales y FFmpeg para decodificar vídeo con dos pistas de audio. Simulan la pantalla, el mando, AVPlay y HTML5 con jsdom. No validan el diseño gráfico, el decodificador ni la instalación en una TV.
 
-## Siguientes fases pendientes de aprobación
+## Construir los paquetes
 
-6. Validar en modelos Samsung, documentar compatibilidad, optimizar y publicar releases con el instalador de Windows y el WGT firmado.
+Tras ejecutar `npm ci`, usa `npm run build:win` en Windows x64 para generar dist/SimpleStream-Setup.exe. El proceso descarga FFmpeg Essentials 8.1.1 de Gyan, comprueba SHA-256 e incluye sus ejecutables, licencia GPLv3 e información de compilación. Se necesita curl en el PATH. [Fuentes de FFmpeg](https://github.com/FFmpeg/FFmpeg/tree/239f2c733d).
+
+Para la TV ejecuta `npm run package:wgt`. Los pasos para firmar con un perfil Samsung y las alternativas de instalación se explican en [TIZEN.md](TIZEN.md).
+
+El flujo de publicación se ejecuta al actualizar release/version en main o desde GitHub Actions. Usa las notas de release/pc.md y release/tizen.md. Comprueba el paquete de TV minificado y ejecuta una instalación silenciosa del EXE en Windows antes de publicar ambos archivos con sus sumas SHA-256. No sustituye una release existente.

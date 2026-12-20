@@ -1,7 +1,7 @@
 {
   "name": "simplestream",
   "productName": "SimpleStream",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "private": true,
   "main": "desktop/main.js",
   "engines": {
@@ -10,16 +10,61 @@
   "scripts": {
     "start": "electron .",
     "server": "node server/cli.js",
-    "test": "node --test"
+    "test": "node --test",
+    "build:win": "node scripts/icon.js && node scripts/windows-tools.js && electron-builder --win nsis --x64 --publish never",
+    "package:wgt": "node scripts/package-wgt.js"
   },
   "dependencies": {
     "express": "5.3.0",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
+    "adm-zip": "0.5.16",
     "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.25.12",
     "jsdom": "31.3.0",
     "jsqr": "1.4.0",
     "pngjs": "7.0.0"
+  },
+  "description": "Biblioteca personal de vídeos para PC y Samsung TV",
+  "author": "korvilash",
+  "build": {
+    "appId": "top.korvilash.simplestream",
+    "productName": "SimpleStream",
+    "asar": true,
+    "npmRebuild": false,
+    "compression": "normal",
+    "files": [
+      "desktop/**/*",
+      "server/**/*",
+      "web/**/*",
+      "HTTPS.md",
+      "README.md"
+    ],
+    "extraResources": [
+      {
+        "from": "build/tools",
+        "to": "tools",
+        "filter": [
+          "ffmpeg.exe",
+          "ffprobe.exe",
+          "LICENSE",
+          "README.txt"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": "nsis",
+      "artifactName": "SimpleStream-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

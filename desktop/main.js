@@ -6,6 +6,9 @@ let service;
 let busy = false;
 
 async function launch() {
+  if (app.isPackaged && process.platform === 'win32') {
+    process.env.SIMPLESTREAM_MEDIA_DIR = path.join(process.resourcesPath, 'tools');
+  }
   service = await start();
   const win = new BrowserWindow({
     width: 1160, height: 800, minWidth: 850, minHeight: 610,

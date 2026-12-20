@@ -30,7 +30,6 @@ function routes(library, address, lan, pair = library.pairing) {
     }
     res.set('X-Total-Count', String(library.count(category)));
     const items = library.page(+size, +offset, category);
-    if (lan) for (const item of items) item.position = library.playback.position(item.id);
     res.json(items);
   });
   app.param('id', (req, res, next, id) => {

@@ -6,7 +6,8 @@ const { join } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { JSDOM } = require('jsdom');
 const { start } = require('../server/http');
-const read = name => fs.readFileSync(join(__dirname, '../tizen', name), 'utf8');
+const wgt = process.env.TEST_WGT && new (require('adm-zip'))(process.env.TEST_WGT);
+const read = name => wgt ? wgt.readAsText(name) : fs.readFileSync(join(__dirname, '../tizen', name), 'utf8');
 const storage = 'simplestream.v1';
 
 function tv(t, saved) {

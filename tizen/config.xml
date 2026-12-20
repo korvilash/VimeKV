@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="https://korvilash.top/simplestream" version="0.5.0" viewmodes="maximized">
+        id="https://korvilash.top/simplestream" version="1.0.0" viewmodes="maximized">
   <tizen:application id="SimpleSt03.SimpleStream" package="SimpleSt03" required_version="5.5"/>
   <name>SimpleStream</name>
+  <icon src="icon.png"/>
   <content src="index.html"/>
   <access origin="*" subdomains="true"/>
   <tizen:content-security-policy>default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src http: https:; media-src http: https:; object-src 'self'</tizen:content-security-policy>

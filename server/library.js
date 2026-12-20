@@ -14,7 +14,10 @@ function defaultRoot() {
 // Nunca se construye una orden de shell con los nombres de archivo del usuario.
 async function mediaTool(binary, args) {
   try {
-    const result = await run(binary, ['-v', 'error', ...args], { windowsHide: true });
+    const executable = process.env.SIMPLESTREAM_MEDIA_DIR
+      ? path.join(process.env.SIMPLESTREAM_MEDIA_DIR, binary + (process.platform === 'win32' ? '.exe' : ''))
+      : binary;
+    const result = await run(executable, ['-v', 'error', ...args], { windowsHide: true });
     return result.stdout;
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('Instala FFmpeg y ffprobe y añade ambos al PATH.');
@@ -116,7 +119,10 @@ function openLibrary(root = defaultRoot()) {
   // Filtrar antes de paginar mantiene el total y los saltos de página coherentes.
   const ranges = { all: [0, 1e15], short: [0, 1200], long: [1200, 1e15] };
   const filter = ' FROM videos WHERE duration >= ? AND duration < ?';
-  const page = db.prepare('SELECT *' + filter + ' ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?');
+  db.exec('CREATE INDEX IF NOT EXISTS recent_videos ON videos(created DESC)');
+  const page = db.prepare(`SELECT videos.*, COALESCE(p.position,0) AS position FROM videos
+    LEFT JOIN progress p ON videos.id=p.video WHERE duration>=? AND duration<?
+    ORDER BY videos.created DESC, videos.rowid DESC LIMIT ? OFFSET ?`);
   const count = db.prepare('SELECT count(*) AS total' + filter);
   return { root, add, playback, pairing: require('./pairing').pairing(db),
     page: (limit, offset, category) => page.all(...ranges[category], limit, offset),
