@@ -6,6 +6,7 @@
   <title>SimpleStream</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="renderer.js"></script>
+  <script defer src="network.js"></script>
 </head>
 <body>
   <header><strong><i>▶</i> SimpleStream</strong><span id="host"></span></header>
@@ -26,6 +27,28 @@
       <p role="status"></p>
     </form>
     <section>
+      <details id="network">
+        <summary>Conectar una TV <span id="badge"></span></summary>
+        <p>Usa solo una red de confianza. La conexión local HTTP no está cifrada.</p>
+        <div id="offline">
+          <label>Dirección del PC <select id="addresses"></select></label>
+          <button id="enable">Activar red local</button>
+          <button id="rescan">Buscar direcciones de nuevo</button>
+        </div>
+        <div id="online" hidden>
+          <p>Servidor para la TV <strong id="address"></strong></p>
+          <output id="pin"></output>
+          <span id="timer"></span>
+          <div class="actions">
+            <button id="issue">Generar código</button>
+            <button id="cancel">Cancelar código</button>
+            <button id="disable">Desactivar red</button>
+          </div>
+        </div>
+        <p id="notice" role="alert"></p>
+        <h3>Dispositivos vinculados</h3>
+        <div id="devices"></div>
+      </details>
       <h1>Mi biblioteca <span id="count"></span></h1>
       <div id="grid"></div>
       <p id="empty">Tu biblioteca está vacía. Añade tu primer vídeo para verlo aquí.</p>

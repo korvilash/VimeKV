@@ -87,7 +87,11 @@ function openLibrary(root = defaultRoot()) {
     return find.get(id);
   }
 
-  return { root, add, get: id => find.get(id), list: () => list.all(), close: () => db.close() };
+  const page = db.prepare('SELECT * FROM videos ORDER BY created DESC, rowid DESC LIMIT ? OFFSET ?');
+  const count = db.prepare('SELECT count(*) AS total FROM videos');
+  return { root, add, pairing: require('./pairing').pairing(db),
+    page: (limit, offset) => page.all(limit, offset), count: () => count.get().total,
+    get: id => find.get(id), list: () => list.all(), close: () => db.close() };
 }
 
 module.exports = { openLibrary };

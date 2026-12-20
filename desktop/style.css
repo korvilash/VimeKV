@@ -26,3 +26,14 @@ article { padding:14px; min-width:0 }
 article button { color:#80eccf; background:transparent }
 img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:10px }
 h3 { overflow-wrap:anywhere; margin:10px 0 }
+#network { border:1px solid #344456; padding:16px; border-radius:14px; margin-bottom:22px }
+summary { cursor:pointer; font-weight:650 }
+#badge { float:right; color:#80eccf; font-size:14px }
+#network select { padding:8px; border-radius:8px; margin-left:6px; background:#19222f; color:inherit }
+#network button { width:auto; display:inline-block; font-size:14px; margin:8px 0 }
+#network button[hidden] { display:none }
+#network button:not(#enable,#issue) { color:#bcd3ec; background:#19222f }
+#network strong { display:block; color:#fff; font-size:19px; letter-spacing:0 }
+.actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; overflow-wrap:anywhere }
+#pin { color:#70edca; font: bold 32px monospace; letter-spacing:5px }
+#notice { color:#ffcb98 }

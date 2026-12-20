@@ -29,6 +29,10 @@ async function launch() {
     if (!service.library.get(id)) return new Response(null, { status: 404 });
     return new Response(await require('node:fs/promises').readFile(path.join(service.library.root, id, '600.jpg')), { headers: { 'Content-Type': 'image/jpeg' } });
   });
+  ipcMain.handle('network', (event, action, value) => {
+    if (event.senderFrame !== win.webContents.mainFrame) throw new Error('Ventana no autorizada.');
+    return service.control(action, value);
+  });
   ipcMain.handle('catalog', () => ({ url: service.url, videos: service.library.list() }));
   ipcMain.handle('import', async (event, item) => {
     if (event.senderFrame !== win.webContents.mainFrame || busy) return 'Importación no disponible.';

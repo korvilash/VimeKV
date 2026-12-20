@@ -22,7 +22,7 @@ document.ondrop = event => {
 
 async function refresh() {
   const { url, videos } = await window.stream.catalog();
-  $('#host').textContent = '●  Solo este equipo   ·   ' + url;
+  $('#host').textContent = '●  Acceso del PC   ·   ' + url;
   $('#count').textContent = videos.length;
   $('#empty').hidden = videos.length > 0;
   $('#grid').replaceChildren();
