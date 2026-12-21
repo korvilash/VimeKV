@@ -1,4 +1,5 @@
 (() => {
+  if (window.streamIntro) window.streamIntro();
   const panel = document.querySelector('#network');
   const get = id => panel.querySelector('#' + id);
   const selector = get('addresses');
@@ -22,13 +23,11 @@
   provider();
   byId('provider').onchange = provider;
   byId('publish').onclick = () => {
-    const password = byId('secret').value;
-    byId('secret').value = '';
     const allowPlaintext = byId('allowPlaintext').checked;
     byId('allowPlaintext').checked = false;
-    return update('publish', { allowPlaintext, port: Number(byId('port').value), provider: byId('provider').value, domain: byId('domain').value.trim().toLowerCase(), password });
+    return update('publish', { allowPlaintext, port: Number(byId('port').value), provider: byId('provider').value, domain: byId('domain').value.trim().toLowerCase() });
   };
-  for (const action of ['unpublish', 'publicIssue', 'publicCancel']) byId(action).onclick = () => update(action);
+  for (const action of ['unpublish']) byId(action).onclick = () => update(action);
   byId('copyLink').onclick = async () => {
     try {
       await navigator.clipboard.writeText(byId('link').textContent);
@@ -48,9 +47,6 @@
       if (data.qr) byId('qr').src = data.qr;
       else byId('qr').removeAttribute('src');
     }
-    const seconds = data.pin && Math.ceil((data.pin.expiresAt - Date.now()) / 1000);
-    byId('guestPin').textContent = seconds > 0 ? data.pin.code + ' · ' + seconds + ' s' : 'Sin código activo';
-    byId('publicCancel').hidden = !(seconds > 0);
     const guests = JSON.stringify(data.devices);
     if (guests === previousGuests) return;
     previousGuests = guests;
@@ -65,7 +61,53 @@
       return row;
     }));
   }
+  let editing, lastUsers;
+  const form = byId('accountForm');
+  function editUser(user) {
+    editing = user;
+    form.reset();
+    byId('username').value = user ? user.username : '';
+    byId('username').disabled = !!user;
+    byId('submitUser').textContent = user ? 'Cambiar contraseña' : 'Crear usuario';
+    byId('cancelReset').hidden = !user;
+    byId('accountNotice').textContent = user ? 'El cambio cerrará todas sus sesiones.' : '';
+    if (user) byId('pass').focus();
+  }
+  byId('cancelReset').onclick = () => editUser();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const resetting = !!editing;
+    byId('submitUser').disabled = true;
+    const value = { id: editing?.id, username: byId('username').value, password: byId('pass').value };
+    byId('pass').value = '';
+    if (await update(resetting ? 'resetUser' : 'createUser', value)) {
+      editUser();
+      byId('accountNotice').textContent = resetting ? 'Contraseña actualizada.' : 'Usuario creado.';
+    }
+    byId('submitUser').disabled = false;
+  };
+  function users(list) {
+    if (lastUsers === JSON.stringify(list)) return;
+    lastUsers = JSON.stringify(list);
+    byId('userCount').textContent = ' · ' + list.length;
+    byId('accountHelp').textContent = list.length ? 'Todos ven la misma biblioteca. El progreso es individual. Suspender cierra todas las sesiones del usuario.' :
+      'Crea primero tu cuenta para conservar el progreso anterior.';
+    byId('accountsList').replaceChildren(...list.map(user => {
+      const row = document.createElement('div');
+      row.className = 'actions';
+      const label = document.createElement('b');
+      label.textContent = user.username + (user.enabled ? '' : ' · Suspendido');
+      const reset = document.createElement('button'), toggle = document.createElement('button');
+      reset.textContent = 'Cambiar contraseña';
+      reset.onclick = () => editUser(user);
+      toggle.textContent = user.enabled ? 'Suspender' : 'Activar';
+      toggle.onclick = () => update('toggleUser', { id: user.id });
+      row.append(label, reset, toggle);
+      return row;
+    }));
+  }
   function paint(state) {
+    users(state.users || []);
     if (state.public && (publishing || state.public.phase !== 'off' || state.public.warning || state.action === 'unpublish')) internet(state.public);
     const watching = document.querySelector('#sessions');
     const names = { loading: 'Cargando', playing: 'Viendo', paused: 'En pausa' };
@@ -87,15 +129,10 @@
       selector.replaceChildren(...state.addresses.map(ip => new Option(ip, ip)));
     }
     get('enable').disabled = !selector.value;
-    const remaining = state.pin ? Math.ceil((state.pin.expiresAt - Date.now()) / 1000) : 0;
-    get('pin').textContent = remaining > 0 ? state.pin.code : '';
-    get('timer').textContent = remaining > 0 ? 'Caduca en ' + remaining + ' s' : '';
-    get('cancel').hidden = remaining <= 0;
-    get('issue').textContent = remaining > 0 ? 'Cambiar código' : 'Generar código';
     if (previousDevices === JSON.stringify(state.devices)) return;
     previousDevices = JSON.stringify(state.devices);
     const list = get('devices');
-    list.textContent = state.devices.length ? '' : 'Ninguna TV vinculada.';
+    list.textContent = state.devices.length ? '' : 'Sin sesiones.';
     for (const device of state.devices) {
       const row = document.createElement('div');
       row.className = 'actions';
@@ -114,14 +151,16 @@
     running = true;
     try {
       paint({ ...await window.stream.network(action, value), action });
+      return true;
     } catch (error) {
-      if (action === 'publish' || action.indexOf('public') === 0 || action === 'unpublish') byId('publishNotice').textContent = error.message;
+      if (action.endsWith('User')) byId('accountNotice').textContent = error.message;
+      else if (action === 'publish' || action.indexOf('public') === 0 || action === 'unpublish') byId('publishNotice').textContent = error.message;
       else get('notice').textContent = error.message;
     } finally { running = false; }
   }
   get('enable').onclick = () => update('enable', selector.value);
   get('rescan').onclick = () => update();
-  for (const action of ['issue', 'cancel', 'disable']) get(action).onclick = () => update(action);
+  for (const action of ['disable']) get(action).onclick = () => update(action);
   panel.ontoggle = () => { if (panel.open) update(); };
   setInterval(() => { if (publishing || !get('online').hidden) update(); }, 1000);
   update();

@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const Zip = require('adm-zip');
 const esbuild = require('esbuild');
 
-const files = ['config.xml','icon.png','index.html','tv.css','player.js','tv.js'];
+const files = ['config.xml','icon.png','index.html','tv.css','intro.css','intro.js','player.js','tv.js'];
 function entries() {
   return files.map(name => {
     let data = fs.readFileSync(path.join(__dirname, '../tizen', name));

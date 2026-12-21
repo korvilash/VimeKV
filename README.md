@@ -1,10 +1,14 @@
-# SimpleStream 1.1.0
+# SimpleStream 1.2.0
 
-[Instalador Windows x64](https://github.com/korvilash/VimeKV/releases/download/v1.1.0-pc/SimpleStream-Setup.exe) · [Paquete Samsung TV](https://github.com/korvilash/VimeKV/releases/download/v1.1.0-tizen/SimpleStream.wgt) · [Firma e instalación en TV](TIZEN.md) · [Acceso web](HTTPS.md)
+[Instalador Windows x64](https://github.com/korvilash/VimeKV/releases/download/v1.2.0-pc/SimpleStream-Setup.exe) · [Paquete Samsung TV](https://github.com/korvilash/VimeKV/releases/download/v1.2.0-tizen/SimpleStream.wgt) · [Firma e instalación en TV](TIZEN.md) · [Acceso web](HTTPS.md)
 
 ## Ver vídeos desde el navegador
 
-En el PC abre **Conectar una TV o navegador**, activa tu IP local y genera un código. En el móvil, tablet, ordenador o TV abre la dirección indicada, por ejemplo `http://192.168.1.20:4789`, y escribe las seis cifras. El navegador adapta las columnas al espacio disponible. Puedes usar pantalla táctil, ratón o flechas y Enter. El progreso se comparte entre dispositivos. Para entrar desde otra red consulta la [guía de HTTP y HTTPS sin Cloudflare](HTTPS.md).
+Actualiza el PC y la TV juntos. En el gestor local abre **Usuarios** y crea primero tu propia cuenta. Solo esa cuenta hereda los puntos de reanudación compartidos de versiones anteriores. Crea una cuenta por persona. Todos ven los mismos vídeos y cada cuenta mantiene su propio progreso entre la web y la TV. Las sesiones antiguas dejan de ser válidas.
+
+El usuario admite de 2 a 32 letras sin tildes, números, punto, guion y guion bajo. Se guarda en minúsculas. Usa una contraseña exclusiva de 10 a 128 caracteres. **Cambiar contraseña** y **Suspender** cierran todas las sesiones de la persona en la red local y en Internet. **Activar** restaura el acceso con su historial. El gestor del PC sigue siendo de administración local, sin inicio de sesión.
+
+Abre **Conectar una TV o navegador** y activa la IP local. Desde la misma red abre la dirección indicada e inicia sesión. Para Internet consulta la [guía de HTTP y HTTPS](HTTPS.md). La animación se muestra al abrir el gestor y al entrar en la biblioteca. Puedes omitirla con un toque o una tecla. Se respeta la preferencia del sistema para reducir el movimiento.
 
 El instalador de Windows incluye FFmpeg y ffprobe. No tiene firma Authenticode. El WGT se distribuye para firmar en el momento de la instalación con Apps2Samsung. La instalación con Tizen Studio requiere el certificado de tu televisor.
 
@@ -65,11 +69,13 @@ flowchart TD
 | server/http.js | Lectura del catálogo y transmisión desde disco |
 | server/public.js | Publicación temporal, proveedores, comprobación HTTPS, códigos QR y límites |
 | web | Cliente adaptable para LAN e Internet |
-| server/playback.js | Autorizaciones temporales, progreso compartido y sesiones de reproducción |
-| server/pairing.js | Direcciones privadas, códigos efímeros y credenciales por dispositivo |
+| server/playback.js | Autorizaciones temporales, progreso por cuenta y sesiones de reproducción |
+| server/users.js | Cuentas, credenciales con scrypt y migración del historial |
+| server/pairing.js | Direcciones privadas e inicio, caducidad y revocación de sesiones |
+| tizen/intro.js y tizen/intro.css | Animación compartida por los tres clientes |
 | server/cli.js | Arranque sin interfaz gráfica |
 | test | Pruebas de integración con archivos reales |
-| tizen | Cliente web para Samsung TV, mando, emparejamiento, catálogo, ficha y reproductor |
+| tizen | Cliente web para Samsung TV, mando, cuentas, catálogo, ficha y reproductor |
 
 El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo puede leer la biblioteca. Usa archivos propios de confianza. No expongas este puerto a Internet. Para acceder desde fuera usa el botón del gestor y la [guía de HTTPS](HTTPS.md).
 
@@ -84,13 +90,13 @@ El servidor escucha en http://127.0.0.1:4789. Cualquier proceso de este equipo p
 ## Vincular un dispositivo en la red local
 
 1. En **Conectar una TV o navegador**, elige la IPv4 privada del PC que pertenece a la misma red que la TV. Pulsa **Activar red local**. Si el cortafuegos lo solicita, permite el puerto TCP 4789 solo para tu red privada. No abras puertos del router.
-2. Pulsa **Generar código**. Las seis cifras, incluidos los ceros iniciales, se muestran durante dos minutos. Generar otro o cancelar invalida el anterior. Tras cinco fallos hay que generar uno nuevo.
-3. En la TV, introduce la IPv4 del PC, pulsa **Continuar**, escribe el código y pulsa **Vincular TV**. La primera conexión requiere la IP porque el código solo identifica una operación en ese servidor. Después la TV recupera el vínculo automáticamente.
-4. **Desvincular** revoca el token de esa TV e interrumpe sus conexiones. **Desactivar red** cierra el acceso LAN y cancela el código sin borrar las vinculaciones. El acceso desde el PC sigue disponible.
+2. En la TV introduce la IPv4 del PC y pulsa **Continuar**. Escribe el usuario y la contraseña con el teclado de la TV.
+3. La web y la TV recuerdan la sesión hasta 30 días. En equipos compartidos pulsa **Salir** en la web o **Servidor → Cerrar sesión** en la TV.
+4. **Desvincular** revoca el acceso de ese dispositivo. **Desactivar red** cierra las conexiones LAN. El gestor local sigue disponible.
 
-La red empieza desactivada. Al reiniciar, ambos modos de arranque intentan recuperar la IP previamente habilitada. Si ya no está disponible, el servicio local sigue operativo. Desactiva la red antes de mover el ordenador a otra red. HTTP no cifra los vídeos, códigos ni tokens. Usa HTTP solo en una red privada de confianza. El acceso público es independiente y se inicia manualmente.
+La red empieza desactivada. Al reiniciar, ambos modos de arranque intentan recuperar la IP previamente habilitada. Si ya no está disponible, el servicio local sigue operativo. Desactiva la red antes de mover el ordenador a otra red. HTTP no cifra los vídeos, contraseñas ni tokens. Usa HTTP solo en una red privada de confianza. El acceso público es independiente y se inicia manualmente.
 
-En terminal puedes arrancar con `npm run server -- --lan 192.168.1.25 --pair` sustituyendo la IP de ejemplo por la del PC. Para volver al modo local arranca con `npm run server -- --lan off`. El argumento `--pair` imprime el código en la consola, así que evita guardar esa salida en registros compartidos.
+Con las cuentas ya creadas, usa `npm run server -- --lan 192.168.1.25` sustituyendo la IP de ejemplo por la del PC. Vuelve al modo local con `npm run server -- --lan off`.
 
 ### Contrato LAN v1
 
@@ -99,29 +105,19 @@ La API LAN se vincula solo a la dirección elegida. No expone controles de admin
 | Operación | Resultado |
 | --- | --- |
 | GET /health | Público. Devuelve ok, name, serverId y apiVersion |
-| POST /pair | JSON con code de seis cifras como texto y name de 1 a 64 caracteres. Devuelve 201 con id del dispositivo, serverId y token de 64 caracteres hexadecimales |
+| POST /login | JSON con username, password y name del dispositivo. Devuelve 201 con id, username, serverId y token de 64 caracteres hexadecimales |
+| POST /logout | Revoca la sesión y detiene su reproducción |
 | GET /device | Identidad vinculada con id, name, created y serverId |
 | GET /library?limit=24&offset=0 | Array de vídeos, entre 1 y 100 por página. X-Total-Count indica el total. La consulta refleja las importaciones ya finalizadas |
 | GET /video/:id, /poster/:id y /stream/:id | Mismos datos que en el PC. Se admiten HEAD y Range para el MP4 |
 
-Salvo health, pair, el MP4 temporal de sesión y las comprobaciones OPTIONS se exige la cabecera `Authorization: Bearer TOKEN`. El cliente debe conservar la dirección, serverId y token para reconectar, comparar serverId antes de enviar el token y borrar las credenciales rechazadas. El servidor solo guarda la huella SHA-256 del token aleatorio. Nunca lo pongas en la URL.
+Salvo health, login, el MP4 temporal de sesión y las comprobaciones OPTIONS se exige la cabecera `Authorization: Bearer TOKEN`. El cliente debe conservar la dirección, serverId y token para reconectar, comparar serverId antes de enviar el token y borrar las credenciales rechazadas. El servidor solo guarda la huella SHA-256 del token aleatorio. Nunca lo pongas en la URL.
 
-Errores de vinculación: 400 para datos inválidos, 401 para código incorrecto, 410 si no hay código activo, 429 al agotar los intentos y 413 si el cuerpo supera 1 KiB. Un token rechazado devuelve 401. Una red desconectada requiere reintentar sin borrar la vinculación.
-
-Ejemplo en PowerShell desde un segundo equipo de la misma red con el gestor abierto:
-
-```powershell
-$base = Read-Host "URL del servidor que muestra el PC"
-$body = @{code = (Read-Host "Código de seis cifras"); name = "Prueba de TV"} | ConvertTo-Json
-$device = Invoke-RestMethod -Uri "$base/pair" -Method Post -ContentType "application/json" -Body $body
-$headers = @{ Authorization = "Bearer $($device.token)" }
-Invoke-RestMethod -Uri "$base/device" -Headers $headers
-Invoke-RestMethod -Uri "$base/library?limit=12&offset=0" -Headers $headers
-```
+El acceso devuelve 400 si faltan campos, 401 si las credenciales se rechazan, 413 si el cuerpo supera 2 KiB y 429 tras diez intentos por IP en un minuto. Un token rechazado devuelve 401. Una caída de red permite reintentar sin borrar la sesión.
 
 ## Cliente Samsung TV
 
-La carpeta `tizen/` es la raíz del proyecto web de TV. Contiene config.xml, la interfaz a 1920 × 1080 y JavaScript sin dependencias de ejecución. La versión mínima declarada es Tizen 5.5, pendiente de validación en hardware. Para una prueba de escritorio puedes abrir `tizen/index.html` en un navegador de escritorio a 1920 × 1080 y usar el teclado con el servidor LAN activado. Utiliza la IP que aparece en **Conectar una TV o navegador**, ya que la dirección de bucle local del gestor no expone el emparejamiento.
+La carpeta `tizen/` es la raíz del proyecto web de TV. Contiene config.xml, la interfaz a 1920 × 1080 y JavaScript sin dependencias de ejecución. La versión mínima declarada es Tizen 5.5, pendiente de validación en hardware. Para una prueba de escritorio puedes abrir `tizen/index.html` en un navegador de escritorio a 1920 × 1080 y usar el teclado con el servidor LAN activado. Utiliza la IP que aparece en **Conectar una TV o navegador**, ya que la dirección de bucle local del gestor no expone el inicio de sesión.
 
 | Control | Función |
 | --- | --- |
@@ -131,13 +127,13 @@ La carpeta `tizen/` es la raíz del proyecto web de TV. Contiene config.xml, la 
 | OK sobre una portada | Abrir la ficha con título, descripción, duración y portada de 600 px |
 | Arriba y abajo en la ficha | Desplazar el texto de una descripción larga |
 | Atrás (10009) o Escape | Volver a la portada seleccionada. Desde la cuadrícula vuelve a la primera página, luego a los filtros y finalmente sale |
-| Servidor → Olvidar y cambiar | Eliminar el vínculo de la TV. Para invalidarlo en el PC usa Desvincular |
+| Servidor → Cerrar sesión | Cambiar de usuario en el mismo servidor. Usa Cambiar servidor para introducir otra dirección |
 
 El cliente muestra ocho tarjetas por página, conserva hasta 32 portadas en memoria y consulta los cambios cada 15 segundos. El parámetro opcional de /library llamado `category` admite `all`, `short` (menos de 1200 segundos), `long` (a partir de 1200 segundos) y `continue` (progreso pendiente por orden de actualización). Se aplica antes del límite y del desplazamiento. Si se interrumpe la conexión, los reintentos van de 2 a 30 segundos. No hay descubrimiento automático de servidores en esta versión.
 
 ## Reproducción en TV
 
-Abre una ficha y pulsa **Reproducir** o **Continuar**. Cuando haya progreso también puedes elegir **Desde el inicio**. El filtro **Continuar viendo** recoge los vídeos pendientes de la biblioteca. Todas las TV vinculadas comparten el progreso de cada vídeo. Si dos reproducen el mismo título se conserva el último cambio de posición recibido. Los avisos repetidos de una TV en pausa no reemplazan el avance de otra.
+Abre una ficha y pulsa **Reproducir** o **Continuar**. Cuando haya progreso también puedes elegir **Desde el inicio**. El filtro **Continuar viendo** recoge los vídeos pendientes de la biblioteca. El progreso se comparte entre dispositivos de la misma cuenta. Si dos reproducen el mismo título se conserva el último cambio de posición recibido. Los avisos repetidos de una TV en pausa no reemplazan el avance de otra.
 
 | Mando durante la reproducción | Acción |
 | --- | --- |
@@ -169,9 +165,9 @@ Consulta [TIZEN.md](TIZEN.md) para firmar, instalar, depurar y comprobar la comp
 
 ## Acceso público HTTP y HTTPS
 
-Consulta la [guía paso a paso de Cloudflare, DuckDNS y Let's Encrypt](HTTPS.md). Pulsa **Hacer público** en el escritorio para iniciar una publicación con su propio PIN, una contraseña adicional opcional, un enlace y un QR. Los invitados vinculados tienen acceso a todos los vídeos y comparten el progreso. La publicación no se reactiva automáticamente al reiniciar.
+En **Acceso por Internet** elige el proveedor y pulsa **Hacer público**. Todos los usuarios activos podrán iniciar sesión. El QR solo contiene la URL. La publicación y sus sesiones terminan cuando cierras el gestor. El progreso permanece guardado.
 
-Elige DuckDNS con Caddy para servir vídeos directamente. Los Quick Tunnels de Cloudflare son temporales y el plan gratuito tiene restricciones para vídeo. La Web y Tizen usan las mismas rutas de catálogo, reproducción y progreso. En la API pública, GET /health indica si se necesita password y POST /pair admite este campo junto con code y name. Las credenciales de la LAN no funcionan en Internet.
+Consulta la [guía de publicación](HTTPS.md). Las sesiones locales y públicas son independientes. HTTP transmite la contraseña y el vídeo sin cifrar. Recomendamos HTTPS para Internet.
 
 ### Validación
 

@@ -26,9 +26,10 @@ test('MP4 real, dos audios, subtítulos internos y externos, sesión y progreso 
       'Content-Type': 'application/json', Authorization: 'Bearer ' + token
     }, body: JSON.stringify(body) });
   }
+  const account = { username:'maria', password:'solo-prueba' };
+  await s.control('createUser', account);
   async function pair(name) {
-    const { pin } = await s.control('issue');
-    return (await post('/pair', { name, code: pin.code })).json();
+    return (await post('/login', { name, ...account })).json();
   }
   const a = await pair('Salón'), b = await pair('Cuarto');
   const play = '/play/' + video.id, progress = '/progress/' + video.id;
@@ -52,7 +53,7 @@ test('MP4 real, dos audios, subtítulos internos y externos, sesión y progreso 
   assert.equal((await post(progress, data, a.token)).status, 204);
   await post(progress, { ...data, seq: 1, position: 0 }, a.token);
   const sessions = (await s.control('status')).sessions;
-  assert.deepEqual(sessions, [{ id: a.id, name: 'Salón', title: 'test', state: 'paused', position: 1.25 }]);
+  assert.deepEqual(sessions, [{ id: a.id, name: 'maria · Salón', title: 'test', state: 'paused', position: 1.25 }]);
   await post(progress, { ...data, seq: 3, state: 'stopped' }, a.token);
   assert.equal((await fetch(stream)).status, 401);
   assert.deepEqual((await s.control('status')).sessions, []);

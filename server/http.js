@@ -21,6 +21,9 @@ function routes(library, address, lan, pair = library.pairing) {
     });
     app.use(express.static(require('node:path').join(__dirname, '../web'), { cacheControl: false, redirect: false }));
   }
+  if (lan) for (const file of ['intro.js','intro.css']) {
+    app.get('/' + file, (req,res) => res.sendFile(file, { root: require('node:path').join(__dirname, '../tizen') }));
+  }
   if (lan) pair.install(app, router => library.playback.media(router, library.root, remote));
   else app.get('/health', (req, res) => res.json({ ok: true }));
   app.get('/library', (req, res) => {
@@ -33,11 +36,11 @@ function routes(library, address, lan, pair = library.pairing) {
       return res.status(400).json({ error: 'Usa limit de 1 a 100 y offset desde 0.' });
     }
     if (category === 'continue') {
-      res.set('X-Total-Count', String(library.playback.count()));
-      return res.json(library.playback.list(+size, +offset));
+      res.set('X-Total-Count', String(library.playback.count(req.device?.owner)));
+      return res.json(library.playback.list(+size, +offset, req.device?.owner));
     }
     res.set('X-Total-Count', String(library.count(category)));
-    const items = library.page(+size, +offset, category);
+    const items = library.page(+size, +offset, category, req.device?.owner);
     res.json(items);
   });
   app.param('id', (req, res, next, id) => {
@@ -47,7 +50,7 @@ function routes(library, address, lan, pair = library.pairing) {
   });
   if (lan) library.playback.install(app, remote);
   app.get('/video/:id', (req, res) => res.json(lan ?
-    { ...req.video, position: library.playback.position(req.video.id) } : req.video));
+    { ...req.video, position: library.playback.position(req.video.id,req.device.owner) } : req.video));
   app.get('/poster/:id', (req, res) => {
     const size = req.query.size ?? '300';
     if (!['300', '600'].includes(size)) return res.status(400).json({ error: 'Usa 300 o 600' });
@@ -87,7 +90,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
   let local, network, address, warning, changing = false;
   function state() {
     return {
-      public: shared.state(), addresses: interfaces(), warning, sessions: library.playback.sessions(), devices: pair.devices(), pin: pair.current(),
+      public: shared.state(), addresses: interfaces(), warning, sessions: library.playback.sessions(), devices: pair.devices(), users: library.users.list(),
       url: network ? 'http://' + address + ':' + network.address().port : null
     };
   }
@@ -99,7 +102,7 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
     try {
       switch (action) {
         case 'publish': await shared.open(value); break;
-        case 'publicIssue': case 'publicCancel': case 'publicRevoke': shared.action(action, value); break;
+        case 'publicRevoke': shared.action(action, value); break;
         case 'enable':
           if (network || !interfaces().includes(value)) throw new Error('Elige una dirección de red disponible.');
           network = await listen(routes(library, value, true), port, value);
@@ -109,17 +112,18 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
           break;
         case 'disable':
           for (const device of pair.devices()) library.playback.close(device.id);
-          pair.cancel();
           stop(network);
           network = null;
           pair.remember('');
           warning = null;
           break;
-        case 'issue':
-          if (!network) throw new Error('Activa la red local primero.');
-          pair.issue();
+        case 'createUser': case 'resetUser': case 'toggleUser':
+          await library.users.change(action, value);
+          if (action !== 'createUser') {
+            for (const device of pair.devices()) if (device.owner === value.id) pair.revoke(device.id);
+            for (const device of shared.state().devices || []) if (device.owner === value.id) shared.action('publicRevoke',device.id);
+          }
           break;
-        case 'cancel': pair.cancel(); break;
         case 'revoke': library.playback.close(value); pair.revoke(value); break;
         default: throw new Error('Acción desconocida.');
       }
@@ -134,7 +138,6 @@ async function start({ root, port = 4789, interfaces = require('./pairing').addr
     }
     return { library, control, url: 'http://' + host + ':' + local.address().port, close() {
       shared.close();
-      pair.cancel();
       stop(network);
       stop(local);
       library.close();

@@ -29,8 +29,6 @@ form { margin:6vh auto 0; display:grid; grid-template-columns:42% 58%; max-width
 .frame i { font-size:3.3rem }
 label { display:block; font-size:.93rem; font-weight:600; margin-top:1.4rem }
 input { width:100%; display:block; padding:.85rem; margin:.45rem 0 1rem; background:#08141f; font-size:1.1rem }
-#code { letter-spacing:.3em; font:600 1.9rem monospace; text-align:center }
-#code::placeholder { color:#657788 }
 form button { display:flex; justify-content:space-between; width:100%; margin-top:1.25rem }
 small { display:block; color:#e7bc8d; margin-top:1rem }
 .intro { gap:1rem; margin:.5rem 0 1.5rem }
@@ -82,7 +80,6 @@ video:fullscreen { max-height:none; height:100%; border-radius:0; margin:0 }
 @media (max-width:359px) {
   #grid { --columns:1 }
   .credentials { padding:1.1rem }
-  #code { font-size:1.45rem }
   #protocol { display:none }
 }
 @media (max-height:550px) and (orientation:landscape) {
@@ -91,3 +88,4 @@ video:fullscreen { max-height:none; height:100%; border-radius:0; margin:0 }
   #film video { max-height:80vh }
 }
 @media (prefers-reduced-motion:reduce) { button { transition:none } }
+#identity { max-width:32vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#8ee9dc }

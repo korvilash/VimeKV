@@ -1,6 +1,6 @@
 # SimpleStream en una Samsung TV
 
-Descarga [SimpleStream.wgt](https://github.com/korvilash/VimeKV/releases/download/v1.1.0-tizen/SimpleStream.wgt). Este archivo usa el mismo método de instalación que Sonaris. El paquete público no incluye certificados. Apps2Samsung aplica las firmas de autor y distribuidor para tu dispositivo durante la instalación. Para usar Tizen Studio directamente, sigue el segundo método.
+Descarga [SimpleStream.wgt](https://github.com/korvilash/VimeKV/releases/download/v1.2.0-tizen/SimpleStream.wgt). Este archivo usa el mismo método de instalación que Sonaris. El paquete público no incluye certificados. Apps2Samsung aplica las firmas de autor y distribuidor para tu dispositivo durante la instalación. Para usar Tizen Studio directamente, sigue el segundo método.
 
 ## Instalar con Apps2Samsung
 
@@ -13,7 +13,7 @@ Descarga [SimpleStream.wgt](https://github.com/korvilash/VimeKV/releases/downloa
 apps2samsung-cli sign SimpleStream.wgt -o SimpleStream-signed.wgt --tv 192.168.1.50
 ```
 
-5. Instala y ejecuta [SimpleStream para Windows](https://github.com/korvilash/VimeKV/releases/tag/v1.1.0-pc). Activa la LAN en **Conectar una TV o navegador**, abre la aplicación de TV, indica la IP del PC y vincula con las seis cifras. El código de SimpleStream y el DUID de Samsung cumplen funciones distintas.
+5. Instala y ejecuta [SimpleStream para Windows](https://github.com/korvilash/VimeKV/releases/tag/v1.2.0-pc). Crea tu cuenta en **Usuarios**. Activa la LAN en **Conectar una TV o navegador**, abre la aplicación de TV, indica la IP del PC e inicia sesión con tu usuario y contraseña. Para cambiar de usuario abre **Servidor → Cerrar sesión**.
 
 ## Compilar y firmar con Tizen Studio
 
@@ -35,7 +35,7 @@ En Linux y macOS usa `export TIZEN_SECURITY_PROFILE=MiPerfilSamsung`. El script 
 
 ## Depurar con Web Inspector
 
-Importa la carpeta tizen como proyecto web de TV en Tizen Studio, elige el perfil de firma y la TV conectada. En Project Explorer haz clic derecho en el proyecto y selecciona **Debug As → Tizen Web Application**. Web Inspector se abrirá al arrancar. Pulsa F5 si necesitas observar la carga inicial. Usa Console para los fallos de AVPlay, Network para el catálogo y las respuestas 206, y Performance para revisar la navegación. No compartas cabeceras Authorization, códigos ni enlaces temporales de reproducción de esos registros.
+Importa la carpeta tizen como proyecto web de TV en Tizen Studio, elige el perfil de firma y la TV conectada. En Project Explorer haz clic derecho en el proyecto y selecciona **Debug As → Tizen Web Application**. Web Inspector se abrirá al arrancar. Pulsa F5 si necesitas observar la carga inicial. Usa Console para los fallos de AVPlay, Network para el catálogo y las respuestas 206, y Performance para revisar la navegación. No compartas cabeceras Authorization, contraseñas ni enlaces temporales de reproducción de esos registros.
 
 ## Compatibilidad y diagnóstico
 

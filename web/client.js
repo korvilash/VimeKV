@@ -6,11 +6,11 @@ const secure = location.protocol === 'https:';
 $('#protocol').textContent = secure ? 'HTTPS' : 'HTTP';
 $('#warning').hidden = secure;
 $('#full').hidden = !(film.requestFullscreen || film.webkitEnterFullscreen || film.webkitRequestFullscreen);
-let token, page = 0, current, generation = 0, category = 'all', lastId, opening = false;
+let welcome = true, token, page = 0, current, generation = 0, category = 'all', lastId, opening = false;
 let lastCatalog = '', refreshTimer, posterController;
 const images = [];
 // Algunos navegadores de TV no permiten guardar datos en modo privado.
-try { token = sessionStorage.getItem('access'); } catch {}
+try { sessionStorage.removeItem('access'); token = localStorage.getItem('ss.account'); } catch {}
 function clearImages() {
   generation++;
   if (posterController) posterController.abort();
@@ -19,7 +19,10 @@ function clearImages() {
 function message(text) { $('#message').textContent = text; }
 function login() {
   token = null;
-  try { sessionStorage.removeItem('access'); } catch {}
+  welcome = true;
+  form.reset();
+  $('#identity').textContent = '';
+  try { localStorage.removeItem('ss.account'); } catch {}
   clearTimeout(refreshTimer);
   clearImages();
   grid.textContent = '';
@@ -29,7 +32,7 @@ function login() {
   lastId = null;
   category = 'all';
   page = 0;
-  if (window.innerWidth >= 1000) $('#code').focus();
+  if (window.innerWidth >= 1000) $('#username').focus();
 }
 async function api(path, body, keepalive = false, signal) {
   const headers = {};
@@ -130,6 +133,8 @@ async function catalog(silent = false) {
   const cards = items.map(card);
   cards.forEach(button => grid.append(button));
   if (restore) (cards.find(button => button.dataset.id === lastId) || cards[0] || $('[aria-pressed=true]')).focus();
+  if (welcome && window.streamIntro) window.streamIntro();
+  welcome = false;
   covers(generation);
   schedule();
 }
@@ -232,17 +237,30 @@ $('#next').onclick = () => { page++; lastId = null; reload(); };
 filters.forEach(button => {
   button.onclick = () => { category = button.dataset.filter; page = 0; lastId = null; reload(); };
 });
-$('#exit').onclick = () => { stop(); login(); if (history.state && history.state.video) history.back(); };
+$('#exit').onclick = async () => {
+  const saved = stop();
+  const previous = token;
+  login();
+  message('');
+  if (history.state && history.state.video) history.back();
+  await saved;
+  try {
+    await fetch('/logout', { method:'POST', headers:{ Authorization:'Bearer ' + previous }, keepalive:true });
+  } catch { if (!token) message('Sesión borrada aquí. Sin conexión para revocarla en el PC.'); }
+};
 form.onsubmit = async event => {
   event.preventDefault();
-  const body = { name: 'Navegador', code: $('#code').value, password: $('#password').value };
-  form.reset();
+  const body = { name: 'Navegador', username: $('#username').value.trim(), password: $('#password').value };
+  $('#password').value = '';
+  form.querySelector('button').disabled = true;
   try {
-    const data = await (await api('/pair', body)).json();
+    const data = await (await api('/login', body)).json();
     token = data.token;
-    try { sessionStorage.setItem('access', token); } catch {}
+    $('#identity').textContent = data.username;
+    try { localStorage.setItem('ss.account', token); } catch {}
     await catalog();
   } catch (error) { message(error.message); }
+  finally { form.querySelector('button').disabled = false; }
 };
 // La geometría real mantiene las flechas alineadas al girar o redimensionar.
 function move(key) {
@@ -282,7 +300,9 @@ document.addEventListener('keydown', event => {
     move(key);
   }
 });
-api('/health').then(r => r.json()).then(data => {
-  $('#extra').hidden = !data.passwordRequired;
-  return token ? catalog() : login();
-}).catch(error => message(error.message));
+(async () => {
+  if (!token) return login();
+  const info = await (await api('/device')).json();
+  $('#identity').textContent = info.username;
+  await catalog();
+})().catch(error => { message(error.message); if (token) schedule(); });

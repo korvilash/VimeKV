@@ -3,7 +3,7 @@
   var stage = document.getElementById('stage'), status = document.getElementById('status');
   var message = document.getElementById('message'), hint = document.getElementById('hint');
   var screen, buttons, focusIndex, epoch = 0, pending = [], retry, refresh, failures = 0;
-  var needsPassword = false;
+  var entryStep = '', welcome = true, username = '';
   var session, base = '', digits = '', category = 0, page = 0, selected = 0, total = 0, videos = [];
   var categories = ['all', 'short', 'long', 'continue'];
   var titles = ['Todos', 'Menos de 20 min', '20 min o más', 'Continuar viendo'];
@@ -46,7 +46,7 @@
     stage.textContent = '';
     message.textContent = '';
     hint.textContent = help || 'Flechas   Mover       OK   Elegir       Atrás   Volver';
-    status.textContent = session ? '●   ' + session.base.replace(/^https?:\/\//, '') : 'Conexión al PC';
+    status.textContent = session ? (session.username || 'TV') + '   ·   ' + session.base.replace(/^https?:\/\//, '') : 'Conexión al PC';
     buttons = [];
     focusIndex = 0;
     screen = name;
@@ -76,14 +76,17 @@
     cache.forEach(function (item) { URL.revokeObjectURL(item.src); });
     cache = [];
   }
-  function forget(reason) {
+  function forget(reason, sameServer) {
     try { localStorage.removeItem(storage); } catch (e) {}
+    welcome = true;
+    username = '';
     session = null;
     clearCache();
     videos = [];
     category = page = selected = lastGrid = failures = 0;
+    if (sameServer && base) { signIn(reason); return; }
     if (/^https:|^http:\/\/[^/]*[a-z]/.test(base)) { publicAddress(reason); return; }
-    keypad(false, base.replace(/^https?:\/\//, '').replace(/:4789$/, ''), reason);
+    keypad(base.replace(/^https?:\/\//, '').replace(/:4789$/, ''), reason);
   }
   function normalize(value) {
     var domain = /^(https?):\/\/([a-z0-9.-]+)(?::(\d{1,5}))?\/?$/.exec(value);
@@ -96,7 +99,7 @@
         (m[3] && (+m[3] < 1 || +m[3] > 65535))) return '';
     return (m[1] || 'http') + '://' + m[2] + ':' + (m[3] || '4789');
   }
-  // Entradas de texto con el teclado nativo de la TV. El PIN sigue usando el teclado numérico propio.
+  // Entradas de texto con el teclado nativo de la TV.
   function textEntry(title, help, secret, initial, done, reason) {
     begin('entry', 'OK   Editar o confirmar       Atrás   Volver');
     var box = element('div', stage, '', 'center');
@@ -114,6 +117,7 @@
     focus(0);
   }
   function publicAddress(reason) {
+    entryStep = 'url';
     textEntry('Dirección web', 'Introduce la URL del PC. Para HTTP incluye el puerto. HTTP no cifra la conexión.',
       false, base, function (input) {
         var address = input.trim().toLowerCase();
@@ -125,48 +129,37 @@
         connect();
       }, reason);
   }
-  function keypad(pin, initial, reason) {
-    begin(pin ? 'pin' : 'ip', 'Flechas   Mover       OK   Elegir       Atrás   Volver');
+  function keypad(initial, reason) {
+    begin('ip', 'Flechas   Mover       OK   Elegir       Atrás   Volver');
     digits = initial || '';
     var split = element('div', stage, '', 'split'), copy = element('div', split, '', 'copy');
-    element('small', copy, pin ? '02   /   VINCULACIÓN' : '01   /   RED LOCAL');
-    element('h1', copy, pin ? 'Código de la TV' : 'Conecta tu PC');
-    element('p', copy, pin ? 'Introduce las seis cifras que muestra el PC para esta conexión.' :
-      'En el PC, abre Conectar una TV o navegador y activa la red local. Escribe la IP que aparece allí. El puerto 4789 se añade automáticamente.');
+    element('small', copy, '01   /   RED LOCAL');
+    element('h1', copy, 'Conecta tu PC');
+    element('p', copy, 'En el PC, abre Conectar una TV o navegador y activa la red local. Escribe la IP que aparece allí. El puerto 4789 se añade automáticamente.');
     var output = element('div', copy, '', 'value'), pad = element('div', split, '', 'pad');
-    function show() { output.textContent = digits || (pin ? '— — — — — —' : 'IP del PC'); }
+    function show() { output.textContent = digits || 'IP del PC'; }
     function add(key) {
       message.textContent = '';
       if (key === 'Borrar') digits = digits.slice(0, -1);
       else if (key === 'Vaciar') digits = '';
-      else if (digits.length < (pin ? 6 : 21)) digits += key;
+      else if (digits.length < 21) digits += key;
       show();
     }
-    ['1','2','3','4','5','6','7','8','9',pin ? 'Vaciar' : '.', '0','Borrar'].forEach(function (key) {
+    ['1','2','3','4','5','6','7','8','9','.', '0','Borrar'].forEach(function (key) {
       button(pad, key, function () { add(key); });
     });
-    if (!pin) {
-      button(pad, ':', function () { add(':'); });
-      button(pad, 'Vaciar', function () { add('Vaciar'); });
-      button(pad, '192.168.', function () { digits = '192.168.'; show(); });
-    }
-    button(pad, pin ? 'Vincular TV' : 'Continuar', function () {
-      if (pin) {
-        if (digits.length !== 6) { message.textContent = 'Faltan cifras del código.'; return; }
-        if (needsPassword) {
-          var code = digits;
-          textEntry('Contraseña', 'Introduce la contraseña adicional del PC.', true, '', function (text) { link(code, text); });
-        } else link(digits);
-      } else {
-        base = normalize(digits);
-        if (!base) { message.textContent = 'Comprueba la dirección IP del PC.'; return; }
-        connect();
-      }
+    button(pad, ':', function () { add(':'); });
+    button(pad, 'Vaciar', function () { add('Vaciar'); });
+    button(pad, '192.168.', function () { digits = '192.168.'; show(); });
+    button(pad, 'Continuar', function () {
+      base = normalize(digits);
+      if (!base) { message.textContent = 'Comprueba la dirección IP del PC.'; return; }
+      connect();
     });
-    if (!pin) button(copy, 'Dirección HTTP o HTTPS', function () { base = ''; publicAddress(); });
+    button(copy, 'Dirección HTTP o HTTPS', function () { base = ''; publicAddress(); });
     show();
     message.textContent = reason || '';
-    focus(initial ? buttons.length - (pin ? 1 : 2) : 0);
+    focus(initial ? buttons.length - 2 : 0);
   }
   function offline(reason) {
     begin('offline');
@@ -187,32 +180,51 @@
       if (code !== 200 || !info || info.name !== 'SimpleStream' || !info.serverId || info.apiVersion !== 1) {
         offline('No se encuentra SimpleStream en ' + base + '. Comprueba la red y la IP.'); return;
       }
-      needsPassword = !!info.passwordRequired;
-      if (!session) { keypad(true); return; }
-      if (info.serverId !== session.serverId) { forget('El servidor ha cambiado. Vuelve a vincular la TV.'); return; }
+      if (!session) { signIn(); return; }
+      if (info.serverId !== session.serverId) { forget('El servidor ha cambiado. Vuelve a iniciar sesión.', true); return; }
       load(page, lastGrid);
     });
   }
-  function link(code, password) {
-    begin('linking', 'Vinculando con el PC…');
-    request('/pair', { name: 'Samsung TV', code: code, password: password }, false, function (http, data) {
+  function signIn(reason) {
+    entryStep = 'username';
+    textEntry('Usuario', 'Usa la cuenta creada en el PC. ' + (base.indexOf('http:') === 0 ? 'HTTP sin cifrar. Usa una clave exclusiva.' : ''),
+      false, username, function (text) {
+        username = text.trim();
+        if (!username || username.length > 32) { message.textContent = 'Comprueba tu usuario.'; return; }
+        entryStep = 'password';
+        textEntry('Contraseña', 'Entrar como ' + username, true, '', link);
+      }, reason);
+  }
+  function link(password) {
+    begin('linking', 'Iniciando sesión…');
+    request('/login', { name: 'Samsung TV', username: username, password: password }, false, function (http, data) {
       if (!http || http >= 500) { offline(); return; }
       if (http !== 201 || !data || !data.token || !data.serverId) {
-        keypad(true, '', data && data.error || 'Genera otro código en el PC.'); return;
+        signIn(data && data.error || 'Comprueba el usuario y la contraseña.'); return;
       }
-      session = { base: base, token: data.token, serverId: data.serverId };
+      session = { base: base, token: data.token, serverId: data.serverId, username: data.username || username };
       try { localStorage.setItem(storage, JSON.stringify(session)); }
-      catch (e) { status.textContent = 'No se pudo guardar la vinculación'; }
+      catch (e) { status.textContent = 'No se pudo guardar la sesión'; }
       load(0, first);
     });
+  }
+  function logout(change) {
+    function finish(code) {
+      if (change) base = '';
+      forget(code ? '' : 'Sesión borrada aquí. Comprueba los dispositivos en el PC.', !change);
+    }
+    if (!session) { finish(200); return; }
+    begin('linking', 'Cerrando sesión…');
+    request('/logout', {}, true, finish);
   }
   function settings() {
     begin('settings');
     var box = element('div', stage, '', 'center');
     element('h1', box, 'Servidor');
-    element('p', box, base + ' · Al cambiar, esta TV olvidará el vínculo. Puedes revocarlo también desde el PC.');
+    element('p', box, base + ' · Puedes cerrar la sesión para cambiar de usuario.');
     button(box, 'Volver', function () { if (session) connect(); else forget(); });
-    button(box, 'Olvidar y cambiar', function () { base = ''; forget(); });
+    if (session) button(box, 'Cerrar sesión', function () { logout(false); });
+    button(box, 'Cambiar servidor', function () { logout(true); });
     focus(0);
   }
   function duration(seconds) {
@@ -244,7 +256,7 @@
     coverQueue.push(function () {
       request('/poster/' + encodeURIComponent(video.id) + '?size=' + size, null, true, function (code, blob) {
         downloading--;
-        if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
+        if (code === 401) { forget('Sesión finalizada. Vuelve a entrar.', true); return; }
         if (code === 200 && blob && blob.size) {
           var src = URL.createObjectURL(blob);
           cache.push({ key: key, src: src });
@@ -263,7 +275,7 @@
     }
     var path = '/library?limit=8&offset=' + (target * 8) + '&category=' + categories[category];
     request(path, null, true, function (code, data, count) {
-      if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
+      if (code === 401) { forget('Sesión finalizada. Vuelve a entrar.', true); return; }
       if (code !== 200 || !Array.isArray(data)) { offline(); return; }
       failures = 0;
       if (target && !data.length) { load(0, first); return; }
@@ -281,6 +293,8 @@
       total = count;
       page = target;
       grid(index);
+      if (welcome && window.streamIntro) window.streamIntro();
+      welcome = false;
     });
   }
   function schedule() {
@@ -322,7 +336,7 @@
     element('h1', stage, 'Abriendo vídeo…', 'center');
     var id = encodeURIComponent(video.id);
     request('/play/' + id, {}, true, function (code, info) {
-      if (code === 401) { forget('El PC ha revocado el acceso.'); return; }
+      if (code === 401) { forget('Sesión finalizada. Vuelve a entrar.', true); return; }
       if (!code || code >= 500) { offline(); return; }
       if (code !== 200 || !info || !info.ticket) {
         detail(video);
@@ -357,14 +371,15 @@
   }
   function back() {
     if (screen === 'entry') {
-      if (buttons[0].type === 'password') keypad(true);
-      else { base = ''; keypad(false); }
+      if (entryStep === 'password') signIn();
+      else if (entryStep === 'username') forget();
+      else { base = ''; keypad(); }
       return;
     }
     if (screen === 'opening') { detail(videos[selected]); return; }
     if (screen === 'detail') grid(selected + first);
     else if (screen === 'settings') buttons[0].click();
-    else if (screen === 'pin' || screen === 'connecting' || screen === 'loading' || screen === 'offline') {
+    else if (screen === 'connecting' || screen === 'loading' || screen === 'offline') {
       if (session) settings();
       else forget();
     } else if (screen === 'grid' && page > 0) load(0, first);
@@ -392,12 +407,10 @@
       } else if (dy < 0 && cell < 4) focus(cell);
       else if (dy > 0 && last >= first + 4) focus(Math.min(i + 4, last));
       else focus(i + dx + dy * 4);
-    } else if (screen === 'ip' || screen === 'pin') {
-      if (screen === 'ip') {
-        if (i === last) { if (dy < 0 || dx > 0) focus(last - 1); return; }
-        if ((i === 0 && dx < 0) || (i === last - 1 && dy > 0)) { focus(last); return; }
-        last--;
-      }
+    } else if (screen === 'ip') {
+      if (i === last) { if (dy < 0 || dx > 0) focus(last - 1); return; }
+      if ((i === 0 && dx < 0) || (i === last - 1 && dy > 0)) { focus(last); return; }
+      last--;
       if (dx && i !== last && (i % 3 + dx >= 0 && i % 3 + dx <= 2)) focus(i + dx);
       if (dy) focus(Math.min(last, i + dy * 3));
     } else focus(i + dx);
@@ -431,7 +444,7 @@
       if (!event.repeat) back();
     } else if (key === 13) {
       if (!event.repeat && buttons[focusIndex]) buttons[focusIndex].click();
-    } else if (screen === 'ip' || screen === 'pin') {
+    } else if (screen === 'ip') {
       if (key >= 48 && key <= 57) buttons[key === 48 ? 10 : key - 49].click();
       else if (key === 190 && screen === 'ip') buttons[9].click();
       else return;

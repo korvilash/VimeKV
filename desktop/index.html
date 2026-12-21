@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src cover: data:; form-action 'none'">
+  <link rel="stylesheet" href="../tizen/intro.css">
+  <script src="../tizen/intro.js"></script>
   <title>SimpleStream</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="renderer.js"></script>
@@ -28,6 +30,18 @@
       <p role="status"></p>
     </form>
     <section>
+      <details id="accounts" open>
+        <summary>Usuarios <span id="userCount"></span></summary>
+        <p id="accountHelp">Crea tu cuenta primero para conservar el progreso anterior. Cada usuario verá toda la biblioteca con su propio historial.</p>
+        <form id="accountForm">
+          <label>Usuario<input id="username" required minlength="2" maxlength="32" autocomplete="off" placeholder="Ej. juan"></label>
+          <label>Contraseña personal<input id="pass" type="password" required minlength="10" maxlength="128" autocomplete="new-password" placeholder="Mínimo 10 caracteres"></label>
+          <button id="submitUser">Crear usuario</button>
+          <button id="cancelReset" type="button" hidden>Cancelar</button>
+        </form>
+        <p id="accountNotice" role="status"></p>
+        <div id="accountsList"></div>
+      </details>
       <div id="sessions" aria-live="polite"></div>
       <section id="sharing">
         <h3>Acceso por Internet</h3>
@@ -42,11 +56,10 @@
           <input id="domain" hidden placeholder="nombre.duckdns.org" aria-label="Dominio o IPv4 pública">
           <div id="plainOptions" hidden>
             <label>Puerto HTTP<input type="number" id="port" min="1024" max="65535" value="8096"></label>
-            <label><input id="allowPlaintext" type="checkbox"> Entiendo que HTTP transmite códigos, contraseñas y vídeos sin cifrar.</label>
+            <label><input id="allowPlaintext" type="checkbox"> Entiendo que HTTP transmite contraseñas y vídeos sin cifrar.</label>
           </div>
           <p id="conditions"></p>
-          <label>Contraseña adicional opcional<input id="secret" type="password" maxlength="128" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label>
-          <small>El código de un solo uso es obligatorio. Los invitados vinculados verán toda la biblioteca y compartirán tu progreso.</small>
+          <small>Los usuarios activos podrán entrar con su contraseña personal. Al desactivar el acceso se cerrarán las sesiones de Internet.</small>
           <button id="publish">Hacer público</button>
         </div>
         <button id="unpublish" hidden>Desactivar acceso público</button>
@@ -55,12 +68,6 @@
           <img id="qr" alt="Código QR de la dirección pública">
           <strong id="link"></strong>
           <button id="copyLink">Copiar enlace</button>
-          <p>Comunica el código por separado. Solo sirve una vez.</p>
-          <output id="guestPin"></output>
-          <div class="actions">
-            <button id="publicIssue">Nuevo código</button>
-            <button id="publicCancel">Cancelar código</button>
-          </div>
           <div id="guests"></div>
         </div>
       </section>
@@ -74,16 +81,12 @@
         </div>
         <div id="online" hidden>
           <p>Dirección web y TV <strong id="address"></strong></p>
-          <output id="pin"></output>
-          <span id="timer"></span>
           <div class="actions">
-            <button id="issue">Generar código</button>
-            <button id="cancel">Cancelar código</button>
             <button id="disable">Desactivar red</button>
           </div>
         </div>
         <p id="notice" role="alert"></p>
-        <h3>Dispositivos vinculados</h3>
+        <h3>Sesiones locales</h3>
         <div id="devices"></div>
       </details>
       <h1>Mi biblioteca <span id="count"></span></h1>

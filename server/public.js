@@ -27,12 +27,13 @@ function guard(run) {
     if (!isIP(ip || '')) return res.sendStatus(403);
     const now = Date.now();
     if (now >= end) { end = now + 60000; limits.clear(); total = 0; }
-    const bucket = limits.get(ip) || { all: 0, pair: 0 };
+    const bucket = limits.get(ip) || { all: 0, login: 0 };
     if (++total > 2400 || ++bucket.all > 360 ||
-        (req.method === 'POST' && /^\/pair\/?$/i.test(req.path) && ++bucket.pair > 10)) {
+        (req.method === 'POST' && /^\/login\/?$/i.test(req.path) && ++bucket.login > 10)) {
       res.set('Retry-After', String(Math.ceil((end - now) / 1000)));
       return res.status(429).json({ error: 'Demasiadas peticiones. Espera un minuto.' });
     }
+    res.locals.clientIP = ip;
     limits.set(ip, bucket);
     next();
   };
@@ -63,7 +64,7 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
   function state() {
     return current ? {
       phase: current.url ? 'online' : 'starting', url: current.url, qr: current.qr,
-      pin: current.pair.current(), devices: current.pair.devices(), direct: current.direct
+      devices: current.pair.devices(), direct: current.direct
     } : { phase: 'off', warning };
   }
   function shutdown(run, reason) {
@@ -75,7 +76,7 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
     run.host = null;
     stop(run.server);
     for (const device of run.pair.devices()) library.playback.close(device.id);
-    run.pair.cancel();
+    run.pair.close();
     run.db.close();
     if (run.child && run.child.pid && run.child.exitCode == null) {
       run.child.kill();
@@ -102,10 +103,9 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
       clearTimeout(run.timeout);
       run.qr = qr;
       run.url = url;
-      run.pair.issue();
     } catch { shutdown(run, 'No se pudo verificar HTTPS. Revisa el proveedor y la conexión.'); }
   }
-  async function open({ provider = 'quick', domain = '', password = '', port, allowPlaintext = false } = {}) {
+  async function open({ provider = 'quick', domain = '', port, allowPlaintext = false } = {}) {
     if (current) throw new Error('El acceso público ya está en marcha.');
     const direct = provider === 'duck';
     const http = provider === 'http';
@@ -117,11 +117,9 @@ function publication(library, { listen, routes, stop, launch = spawn, verify = c
       throw new Error('Usa un puerto entre 1024 y 65535 distinto de 4789.');
     }
     if (http && allowPlaintext !== true) throw new Error('Confirma que entiendes que HTTP no cifra la conexión.');
-    if (typeof password !== 'string' || (password && (password.length < 8 || password.length > 128))) {
-      throw new Error('Usa de 8 a 128 caracteres o deja la contraseña vacía.');
-    }
+    if (!library.users.list().some(user => user.enabled)) throw Error('Crea o activa un usuario antes de publicar.');
     const db = new DatabaseSync(':memory:');
-    const run = { http, port, direct, db, pair: pairing(db, Date.now, password), host: direct || http ? domain : null };
+    const run = { http, port, direct, db, pair: pairing(db, library.users, library.playback), host: direct || http ? domain : null };
     current = run;
     warning = null;
     try {
@@ -183,8 +181,6 @@ ${domain} {
     state, open, close: () => shutdown(current),
     action(action, id) {
       if (!current?.url) throw new Error('Espera a que HTTPS esté disponible.');
-      if (action === 'publicIssue') current.pair.issue();
-      if (action === 'publicCancel') current.pair.cancel();
       if (action === 'publicRevoke') {
         if (!current.pair.devices().some(device => device.id === id)) return;
         library.playback.close(id);

@@ -1,7 +1,7 @@
 {
   "name": "simplestream",
   "productName": "SimpleStream",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "main": "desktop/main.js",
   "engines": {
@@ -39,6 +39,7 @@
       "desktop/**/*",
       "server/**/*",
       "web/**/*",
+      "tizen/intro.*",
       "HTTPS.md",
       "README.md"
     ],

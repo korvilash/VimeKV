@@ -5,7 +5,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     subtitles: { type: 'string', multiple: true }, file: { type: 'string' }, poster: { type: 'string' }, title: { type: 'string' },
     description: { type: 'string' }, convert: { type: 'boolean' },
-    lan: { type: 'string' }, pair: { type: 'boolean' }
+    lan: { type: 'string' }
   } });
   const service = await start();
   console.log('SimpleStream', service.url + '/library');
@@ -22,10 +22,6 @@ async function main() {
     if (values.file) {
       const video = await service.library.add(values);
       console.log(service.url + '/stream/' + video.id);
-    }
-    if (values.pair) {
-      const { pin } = await service.control('issue');
-      console.log('Código de emparejamiento (120 segundos)', pin.code);
     }
   } catch (error) {
     service.close();

@@ -51,8 +51,8 @@ async function setup(t) {
   }
   t.after(() => { db.close(); service.close(); fs.rmSync(root, { recursive: true }); });
   const { url } = await service.control('enable', '127.0.0.1');
-  const { pin } = await service.control('issue');
-  return { url, pin, service, add };
+  await service.control('createUser', { username:'maria', password:'solo-prueba' });
+  return { url, service, add };
 }
 
 test('Configuración TV y teclado sin ratón', async t => {
@@ -69,17 +69,19 @@ test('Configuración TV y teclado sin ratón', async t => {
   assert.equal($('.value').textContent, 'IP del PC');
 });
 
-test('Vinculación por mando, filtros, paginación, detalle, sincronización y revocación', async t => {
-  const { url, pin, service, add } = await setup(t);
+test('Acceso por mando, filtros, paginación, detalle, sincronización y revocación', async t => {
+  const { url, service, add } = await setup(t);
   const { press, $, until, w, timers } = tv(t);
   const number = str => str.split('').forEach(c => press(c === '.' ? 190 : c.charCodeAt(0)));
   number('127.0.0.1');
   press(40,40,40,40,13);
   number(new URL(url).port);
   press(40,13);
-  await until(() => $('h1')?.textContent === 'Código de la TV');
-  number(pin.code);
-  press(40,40,40,40,13);
+  await until(() => $('h1')?.textContent === 'Usuario');
+  $('.entry').value = 'maria';
+  press(40,13);
+  $('.entry').value = 'solo-prueba';
+  press(40,13);
   await until(() => $('.card img[src]'));
   assert.equal(w.document.querySelectorAll('.card').length, 8);
   const saved = w.localStorage.getItem(storage);
@@ -109,23 +111,23 @@ test('Vinculación por mando, filtros, paginación, detalle, sincronización y r
   assert.equal(devices.length, 1);
   await service.control('revoke', devices[0].id);
   next.timers[15000]();
-  await next.until(() => next.$('.value'));
+  await next.until(() => next.$('.entry'));
   assert.equal(next.w.localStorage.getItem(storage), null);
 });
 
 test('No reutiliza el token si cambia el servidor', async t => {
   const { url } = await setup(t);
   const client = tv(t, JSON.stringify({ base: url, serverId: 'otro', token: 'abc' }));
-  await client.until(() => client.$('.value'));
+  await client.until(() => client.$('.entry'));
   assert.match(client.$('#message').textContent, /cambiado/);
   assert.equal(client.w.localStorage.getItem(storage), null);
 });
 
 test('Una caída temporal conserva el vínculo y el reintento restaura el catálogo', async t => {
-  const { url, pin, service } = await setup(t);
-  const credentials = await (await fetch(url + '/pair', {
+  const { url, service } = await setup(t);
+  const credentials = await (await fetch(url + '/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code: pin.code, name: 'TV pruebas' })
+    body: JSON.stringify({ username:'maria',password:'solo-prueba', name: 'TV pruebas' })
   })).json();
   const saved = JSON.stringify({ ...credentials, base: url });
   const client = tv(t, saved);
@@ -146,10 +148,10 @@ test('Una caída temporal conserva el vínculo y el reintento restaura el catál
 });
 
 test('AVPlay con servidor real, control remoto, audio, pausa, salida y reanudación', async t => {
-  const { url, pin, service } = await setup(t);
-  const credentials = await (await fetch(url + '/pair', {
+  const { url, service } = await setup(t);
+  const credentials = await (await fetch(url + '/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code: pin.code, name: 'Salón' })
+    body: JSON.stringify({ username:'maria',password:'solo-prueba', name: 'Salón' })
   })).json();
   const client = tv(t, JSON.stringify({ ...credentials, base: url }));
   const { w, $, press, until } = client;
@@ -185,7 +187,7 @@ test('AVPlay con servidor real, control remoto, audio, pausa, salida y reanudaci
   assert.equal(time, 10000);
   listener.onstreamcompleted();
   await until(() => !service.library.playback.sessions().length);
-  assert.equal(service.library.playback.position('10'), 0);
+  assert.equal(service.library.playback.position('10', (await service.control('status')).users[0].id), 0);
   assert.equal(closed, 2);
   press(10009);
   assert.ok($('.card'));
@@ -235,7 +237,7 @@ test('Entrada en TV, contraseña y reconexión a ' + url, async t => {
       this.status = 200;
       if (this.path === url + '/health') {
         this.response = JSON.stringify({ name: 'SimpleStream', serverId: 's', apiVersion: 1, passwordRequired: true });
-      } else if (this.path === url + '/pair') {
+      } else if (this.path === url + '/login') {
         this.status = 201;
         assert.equal(JSON.parse(body).password, 'solo-prueba');
         this.response = JSON.stringify({ token: 'test', serverId: 's' });
@@ -249,7 +251,8 @@ test('Entrada en TV, contraseña y reconexión a ' + url, async t => {
   assert.equal(requests.length, 0);
   $('.entry').value = url;
   press(13);
-  press(49,50,51,52,53,54,40,40,40,40,13);
+  $('.entry').value = 'maria';
+  press(40,13);
   assert.equal($('.entry').type, 'password');
   $('.entry').value = 'solo-prueba';
   press(40,13);
@@ -259,5 +262,18 @@ test('Entrada en TV, contraseña y reconexión a ' + url, async t => {
   assert.ok($('nav'));
   w.eval(read('tv.js'));
   assert.equal(requests.filter(path => path.endsWith('/health')).length, 2);
-  assert.equal(requests.filter(path => path.endsWith('/pair')).length, 1);
+  assert.equal(requests.filter(path => path.endsWith('/login')).length, 1);
+});
+
+test('La intro se puede saltar con OK y se omite si se reduce el movimiento', t => {
+  const { w, $, press } = tv(t);
+  w.eval(read('intro.js'));
+  w.streamIntro();
+  assert.ok($('#ss-opening'));
+  press(13);
+  assert.equal($('#ss-opening'),null);
+  assert.equal($('.value').textContent,'IP del PC');
+  w.matchMedia = () => ({ matches:true });
+  w.streamIntro();
+  assert.equal($('#ss-opening'),null);
 });

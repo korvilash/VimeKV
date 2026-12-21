@@ -1,0 +1,17 @@
+/* Cinco haces de luz se reúnen en una flecha de reproducción. */
+#ss-opening { position:fixed; z-index:9999; top:0; left:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center; overflow:hidden; background:radial-gradient(ellipse at center,#0a2836,#030911 65%); color:#f5fbff; font:bold 7vmin/1 Arial,sans-serif; text-align:center; animation:ss-out 1.65s both; cursor:pointer }
+#ss-opening>div { animation:ss-push 1.65s both }
+#ss-opening>div>span { display:flex; height:2.1em; justify-content:center; align-items:center; margin-bottom:.48em }
+#ss-opening b { display:block; width:.28em; margin:0 .028em; border-radius:.18em; box-shadow:0 0 .45em #3feaca50; animation:ss-ray .78s cubic-bezier(.16,.88,.25,1) both }
+#ss-opening b:nth-child(1) { height:2em; background:#b9ffdd }
+#ss-opening b:nth-child(2) { height:1.6em; background:#77ffd3; animation-delay:.07s }
+#ss-opening b:nth-child(3) { height:1.2em; background:#37e8d0; animation-delay:.14s }
+#ss-opening b:nth-child(4) { height:.8em; background:#28c7e9; animation-delay:.21s }
+#ss-opening b:nth-child(5) { height:.4em; background:#629dff; animation-delay:.28s }
+#ss-opening>div>div { letter-spacing:-.055em; animation:ss-title .5s .55s both }
+#ss-opening>div>div span { color:#74f1d4 }
+@keyframes ss-ray { 0% { opacity:0; transform:translateX(-7em) scaleY(8) } 42% { opacity:1; transform:translateX(.14em) scaleY(1.7) } 100% { opacity:1; transform:none } }
+@keyframes ss-title { from { opacity:0; transform:translateY(.35em) } to { opacity:1; transform:none } }
+@keyframes ss-push { 0% {transform:scale(.88)} 79% {transform:scale(1)} 100% {transform:scale(1.16)} }
+@keyframes ss-out { 0%,79% {opacity:1} 100% {opacity:0} }
+@media (prefers-reduced-motion: reduce) { #ss-opening {display:none} }

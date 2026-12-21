@@ -31,6 +31,7 @@ async function fixture(t, verify = async () => true) {
   const service = await start({ root, port: 0, interfaces: () => ['127.0.0.1'], launch, verify });
   t.after(() => { service.close(); fs.rmSync(root, { force: true, recursive: true }); });
   const control = service.control;
+  await control('createUser',{username:'maria',password:'solo-prueba'});
   const wait = async phase => {
     for (let i = 0; i < 200; i++) {
       const current = (await control('status')).public;
@@ -39,8 +40,8 @@ async function fixture(t, verify = async () => true) {
     }
     throw new Error('No se alcanzó ' + phase);
   };
-  async function publish(password = '') {
-    await control('publish', { password });
+  async function publish() {
+    await control('publish', {});
     assert.equal(proc.binary, 'cloudflared');
     proc.stderr.write('https://prueba-simple.trycloudflare.com.ejemplo.org\n');
     assert.equal((await control('status')).public.phase, 'starting');
@@ -68,7 +69,7 @@ async function fixture(t, verify = async () => true) {
   return { service, root, control, publish, wait, call, proc: () => proc };
 }
 
-test('QR, cliente web, contraseña, PIN único, credenciales separadas y corte inmediato', async t => {
+test('QR, cliente web, contraseña, cuentas, credenciales separadas y corte inmediato', async t => {
   const { root, service, control, publish, call, proc } = await fixture(t);
   const lan = await control('enable', '127.0.0.1');
   const db = new DatabaseSync(join(root, 'library.sqlite'));
@@ -78,26 +79,25 @@ test('QR, cliente web, contraseña, PIN único, credenciales separadas y corte i
   const fd = fs.openSync(join(root, 'v', 'video.mp4'), 'w');
   fs.ftruncateSync(fd, 64 * 1024 * 1024);
   fs.closeSync(fd);
-  const password = 'contraseña de prueba';
-  const state = await publish(password);
+  const password = 'solo-prueba';
+  const state = await publish();
   const { data, width, height } = PNG.sync.read(Buffer.from(state.qr.split(',')[1], 'base64'));
   assert.equal(jsQR(new Uint8ClampedArray(data), width, height).data, 'https://' + host);
   assert.equal(JSON.stringify(state).includes(password), false);
-  assert.match((await call('/')).text, /Conecta con el PC/);
+  assert.match((await call('/')).text, /Iniciar sesión/);
   assert.equal((await call('/health')).json().passwordRequired, true);
   assert.equal((await call('/health', null, '', { Host: 'localhost' })).status, 403);
   assert.equal((await call('/health', null, '', { 'X-Forwarded-Proto': 'http' })).status, 403);
   assert.equal((await call('/library')).status, 401);
-  const body = { name: 'Invitado', code: state.pin.code };
-  assert.equal((await call('/pair', body)).status, 401);
-  const guest = (await call('/pair', { ...body, password })).json();
+  const body = { name: 'Invitado', username: 'maria' };
+  assert.equal((await call('/login', { ...body, password:'incorrecta' })).status, 401);
+  const guest = (await call('/login', { ...body, password })).json();
   assert.ok(guest.token);
-  assert.equal((await call('/pair', { ...body, password })).status, 410);
+  assert.equal((await call('/pair', { code:'000000' })).status, 401);
   assert.equal((await call('/library', null, guest.token)).json()[0].title, 'Viaje');
   assert.equal((await fetch(lan.url + '/library', { headers: { Authorization: 'Bearer ' + guest.token } })).status, 401);
-  const { pin } = await control('issue');
-  const local = await (await fetch(lan.url + '/pair', { method: 'POST', headers: { 'Content-Type':'application/json' },
-    body: JSON.stringify({ code: pin.code, name: 'TV' }) })).json();
+  const local = await (await fetch(lan.url + '/login', { method: 'POST', headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ username:'maria',password:'solo-prueba', name: 'TV' }) })).json();
   assert.equal((await call('/library', null, local.token)).status, 401);
   const localInfo = await (await fetch(lan.url + '/play/v', { method: 'POST', headers: { Authorization: 'Bearer ' + local.token } })).json();
   assert.equal((await call('/media/' + localInfo.ticket + '/video.mp4', null, null, { Range: 'bytes=0-9' })).status, 401);
@@ -121,12 +121,12 @@ test('QR, cliente web, contraseña, PIN único, credenciales separadas y corte i
 
 test('Límites de peticiones, revocación y cierre tras caída del proveedor', async t => {
   const { control, publish, call, proc } = await fixture(t);
-  const { pin } = await publish();
-  const guest = (await call('/pair', { name: 'TV', code: pin.code })).json();
+  await publish();
+  const guest = (await call('/login', { name: 'TV', username:'maria',password:'solo-prueba' })).json();
   await control('publicRevoke', guest.id);
   assert.equal((await call('/library', null, guest.token)).status, 401);
-  for (let i = 0; i < 9; i++) await call('/pair', {});
-  const blocked = await call('/pair', {});
+  for (let i = 0; i < 9; i++) await call('/login', {});
+  const blocked = await call('/login', {});
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers['retry-after']) > 0);
   assert.equal((await call('/health', null, null, { 'CF-Connecting-IP': '192.0.2.2' })).status, 200);
@@ -139,7 +139,7 @@ test('Cancelar mientras se verifica HTTPS, validar el dominio y gestionar binari
   let complete;
   const { control, proc } = await fixture(t, () => new Promise(resolve => { complete = resolve; }));
   await assert.rejects(control('publish', { provider: 'duck', domain: domain + '/foo' }));
-  await assert.rejects(control('publish', { password: 'abc' }));
+  await assert.rejects(control('publish', {provider:'unknown'}));
   await control('publish', { provider: 'duck', domain });
   assert.equal(proc().binary, 'caddy');
   const config = proc().stdin.read().toString();
@@ -185,9 +185,11 @@ test('El panel publica el QR, un navegador se vincula y el botón apaga el acces
   desk.eval(read('desktop/network.js'));
   const $ = id => desk.document.getElementById(id);
   await new Promise(resolve => setImmediate(resolve));
-  $('secret').value = 'prueba123';
+  $('username').value = 'pablo';
+  $('pass').value = 'clave-personal';
+  await $('accountForm').onsubmit({preventDefault(){}});
   await $('publish').onclick();
-  assert.equal($('secret').value, '');
+  assert.equal($('pass').value, '');
   assert.equal($('unpublish').hidden, false);
   proc().stderr.write('https://' + host + '\n');
   const state = await wait('online');
@@ -204,9 +206,8 @@ test('El panel publica el QR, un navegador se vincula y el botón apaga el acces
   browser.eval((await call('/client.js')).text);
   const find = selector => browser.document.querySelector(selector);
   for (let i = 0; i < 100 && find('form').hidden; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(find('#extra').hidden, false);
-  find('#code').value = state.pin.code;
-  find('#password').value = 'prueba123';
+  find('#username').value = 'pablo';
+  find('#password').value = 'clave-personal';
   await find('form').onsubmit({ preventDefault() {} });
   assert.equal(find('#catalog').hidden, false);
   assert.equal((await control('status')).public.devices.length, 1);
@@ -238,11 +239,11 @@ test('Web LAN y HTTP directo con QR, puerto independiente y cierre selectivo', a
   assert.equal(state.url, 'http://127.0.0.1:' + port);
   const { data, width, height } = PNG.sync.read(Buffer.from(state.qr.split(',')[1], 'base64'));
   assert.equal(jsQR(new Uint8ClampedArray(data), width, height).data, state.url);
-  assert.match(await (await fetch(state.url)).text(), /Conecta con el PC/);
+  assert.match(await (await fetch(state.url)).text(), /Iniciar sesión/);
   const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': 'ignored' };
   assert.equal((await fetch(state.url + '/library', { headers })).status, 401);
-  const pair = await fetch(state.url + '/pair', { method: 'POST', headers,
-    body: JSON.stringify({ code: state.pin.code, password: cfg.password, name: 'Web' }) });
+  const pair = await fetch(state.url + '/login', { method: 'POST', headers,
+    body: JSON.stringify({ username: 'maria', password: cfg.password, name: 'Web' }) });
   assert.equal(pair.status, 201);
   headers.Authorization = 'Bearer ' + (await pair.json()).token;
   assert.equal((await fetch(state.url + '/library', { headers })).status, 200);
@@ -257,4 +258,20 @@ test('HTTPS directo con dominio propio en la configuración de Caddy', async t =
   await control('publish', { provider: 'duck', domain: 'videos.example.org' });
   assert.match(proc().stdin.read().toString(), /videos\.example\.org \{/);
   assert.equal((await wait('online')).url, 'https://videos.example.org');
+});
+
+test('Cambiar la contraseña corta los accesos LAN e Internet a la vez', async t => {
+  const { control, publish, call } = await fixture(t);
+  const { url, users } = await control('enable','127.0.0.1');
+  await publish();
+  const body = { username:'maria', password:'solo-prueba', name:'TV' };
+  const pub = (await call('/login',body)).json();
+  const lan = await (await fetch(url+'/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+  assert.ok(pub.token && lan.token);
+  const state = await control('resetUser',{id:users[0].id,password:'otra-contraseña'});
+  assert.equal(state.public.devices.length + state.devices.length,0);
+  assert.equal((await call('/library',null,pub.token)).status,401);
+  assert.equal((await fetch(url+'/device',{headers:{Authorization:'Bearer '+lan.token}})).status,401);
+  assert.equal((await call('/login',body)).status,401);
+  assert.equal((await call('/login',{...body,password:'otra-contraseña'})).status,201);
 });

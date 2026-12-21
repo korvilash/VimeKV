@@ -121,13 +121,15 @@ function openLibrary(root = defaultRoot()) {
   const filter = ' FROM videos WHERE duration >= ? AND duration < ?';
   db.exec('CREATE INDEX IF NOT EXISTS recent_videos ON videos(created DESC)');
   const page = db.prepare(`SELECT videos.*, COALESCE(p.position,0) AS position FROM videos
-    LEFT JOIN progress p ON videos.id=p.video WHERE duration>=? AND duration<?
+    LEFT JOIN user_progress p ON p.owner=? AND videos.id=p.video WHERE duration>=? AND duration<?
     ORDER BY videos.created DESC, videos.rowid DESC LIMIT ? OFFSET ?`);
   const count = db.prepare('SELECT count(*) AS total' + filter);
-  return { root, add, playback, pairing: require('./pairing').pairing(db),
-    page: (limit, offset, category) => page.all(...ranges[category], limit, offset),
+  const users = require('./users').users(db);
+  const pairing = require('./pairing').pairing(db,users,playback);
+  return { root, add, playback, pairing, users,
+    page: (limit, offset, category, owner='') => page.all(owner, ...ranges[category], limit, offset),
     count: category => count.get(...ranges[category]).total,
-    get: id => find.get(id), list: () => list.all(), close: () => { playback.clear(); db.close(); } };
+    get: id => find.get(id), list: () => list.all(), close: () => { pairing.close(); users.close(); playback.clear(); db.close(); } };
 }
 
 module.exports = { openLibrary };

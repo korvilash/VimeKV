@@ -6,17 +6,21 @@ function playback(db, now = Date.now) {
     video TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
     position REAL NOT NULL, updated INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS user_progress (
+    owner TEXT NOT NULL, video TEXT REFERENCES videos(id) ON DELETE CASCADE,
+    position REAL NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(owner,video)
+  );
   CREATE TABLE IF NOT EXISTS captions (
     video TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, tracks TEXT NOT NULL
   )`);
   const active = new Map();
-  const resume = db.prepare('SELECT position FROM progress WHERE video=?');
-  const save = db.prepare('INSERT OR REPLACE INTO progress VALUES (?,?,?)');
-  const list = db.prepare(`SELECT v.*, p.position FROM videos v JOIN progress p ON v.id=p.video
-    WHERE p.position>0 ORDER BY p.updated DESC, v.id LIMIT ? OFFSET ?`);
-  const count = db.prepare('SELECT count(*) AS total FROM progress WHERE position>0');
+  const resume = db.prepare('SELECT position FROM user_progress WHERE owner=? AND video=?');
+  const save = db.prepare('INSERT OR REPLACE INTO user_progress VALUES (?,?,?,?)');
+  const list = db.prepare(`SELECT v.*, p.position FROM videos v JOIN user_progress p ON v.id=p.video
+    WHERE p.owner=? AND p.position>0 ORDER BY p.updated DESC, v.id LIMIT ? OFFSET ?`);
+  const count = db.prepare('SELECT count(*) AS total FROM user_progress WHERE owner=? AND position>0');
   const tracks = db.prepare('SELECT tracks FROM captions WHERE video=?');
-  const position = id => resume.get(id)?.position || 0;
+  const position = (id, owner) => resume.get(owner,id)?.position || 0;
 
   // Una autorización temporal por dispositivo. No concede acceso al resto del catálogo.
   function close(id) {
@@ -46,7 +50,7 @@ function playback(db, now = Date.now) {
       const device = req.device, video = req.video;
       close(device.id);
       const ticket = randomBytes(32).toString('hex');
-      const s = { device, video, ticket, remote, streams: new Set(), seq: 0, state: 'loading', position: position(video.id) };
+      const s = { device, video, ticket, remote, streams: new Set(), seq: 0, state: 'loading', position: position(video.id,device.owner) };
       active.set(device.id, s);
       renew(s);
       res.json({ ticket, position: s.position, subtitles: JSON.parse(tracks.get(video.id)?.tracks || '[]') });
@@ -64,7 +68,7 @@ function playback(db, now = Date.now) {
       const previous = s.position;
       s.position = state === 'ended' || seconds >= s.video.duration ? 0 : seconds;
       // Mantener una TV en pausa no debe sobrescribir el avance de otra TV.
-      if (s.position !== previous || state === 'ended') save.run(s.video.id, s.position, now());
+      if (s.position !== previous || state === 'ended') save.run(s.device.owner, s.video.id, s.position, now());
       if (state === 'stopped' || state === 'ended') close(req.device.id);
       else renew(s);
       res.sendStatus(204);
@@ -75,7 +79,7 @@ function playback(db, now = Date.now) {
     sessions: () => Array.from(active.values(), s => ({
       id: s.device.id, name: s.device.name, title: s.video.title, state: s.state, position: s.position
     })),
-    list: (limit, offset) => list.all(limit, offset), count: () => count.get().total
+    list: (limit, offset, owner='') => list.all(owner,limit,offset), count: (owner='') => count.get(owner).total
   };
 }
 module.exports = { playback };
